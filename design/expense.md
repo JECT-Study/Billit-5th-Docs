@@ -89,7 +89,7 @@ sequenceDiagram
 - 서버는 요청의 `exchangeRate`를 `expense.exchange_rate`에 저장하고 적용한다.
 - 외화 지출의 `exchangeRateSource`가 `AUTO`이면 서버는 요청의 `exchangeRateProvider`와 `exchangeRateBaseDate`를 `expense.exchange_rate_provider`와 `expense.exchange_rate_base_date`에 저장한다.
 - `exchangeRateSource`가 `MANUAL`이거나 결제 통화가 `KRW`이면 서버는 `expense.exchange_rate_provider`와 `expense.exchange_rate_base_date`를 NULL로 저장한다.
-- 서버는 `reference_exchange_rate`를 조회하지 않고 `exchangeRate`를 고시 환율과 대조하지 않으며, 지출을 저장하거나 수정할 때 고시 기관 API를 호출하지 않는다.
+- 서버는 `reference_exchange_rate`를 조회하지 않고 `exchangeRate`를 고시 환율과 대조하지 않으며, 지출을 저장하거나 수정할 때 고시 기관 API를 호출하지 않는다. 근거: [Issue #81 논의 결과](https://github.com/JECT-Study/Billit-5th-Docs/issues/81)
 - 서버는 같은 저장 요청의 중복 반영을 [지출 생성 멱등성](#지출-생성-멱등성)으로 막는다.
 - 지출을 수정하면 서버는 생성과 같은 계산 기준과 환율 적용 방식을 쓴다.
 - 지출 수정 API는 `PUT`으로 수정할 수 있는 입력값 전체를 받는다.
