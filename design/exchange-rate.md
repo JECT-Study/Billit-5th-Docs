@@ -2,7 +2,7 @@
 
 ## 개요
 
-이 설계서는 개인 저장 환율의 저장, 조회와 삭제, 결제일 기준 API 환율의 저장과 조회, 지출을 저장한 뒤 적용 환율을 보존하는 방식을 다룬다.
+이 설계서는 개인 저장 환율의 저장, 조회와 삭제, 결제일 기준 API 환율의 저장, 조회와 일일 수집, 지출을 저장한 뒤 적용 환율을 보존하는 방식을 다룬다.
 기본 환율을 고르는 조건과 환전 날짜의 입력 기준은 [환율 정책](../policy/exchange-rate.md)을, 지출의 환율 저장 컬럼은 [지출 설계서](expense.md#저장-데이터)을 따른다.
 
 ## 저장 데이터
@@ -22,6 +22,11 @@
 | `reference_exchange_rate.base_date` | `DATE` | NOT NULL | 고시 기관이 환율을 고시한 실제 기준일 |
 | `reference_exchange_rate.rate` | `DECIMAL(24,12)` | NOT NULL | 고시 기관이 제공한 외화 1단위의 원화 금액 |
 | `reference_exchange_rate.created_at` | `TIMESTAMPTZ` | NOT NULL | 행을 저장한 시각 |
+| `reference_exchange_rate_collection.provider` | `VARCHAR(50)` | NOT NULL | 환율을 고시한 기관의 코드 |
+| `reference_exchange_rate_collection.rate_date` | `DATE` | NOT NULL | 수집하는 결제일 |
+| `reference_exchange_rate_collection.lease_expires_at` | `TIMESTAMPTZ` | NOT NULL | 수집 실행권의 만료 시각. 이 시각이 지나야 다른 실행이 같은 날짜를 수집함 |
+| `reference_exchange_rate_collection.completed_at` | `TIMESTAMPTZ` | NULL | 날짜의 수집을 마친 시각. NULL이면 수집을 마치지 않음 |
+| `reference_exchange_rate_collection.created_at` | `TIMESTAMPTZ` | NOT NULL | 행을 저장한 시각 |
 
 - 서버는 환전 시각, 시간대, 현재 위치와 국가코드를 저장하지 않는다.
 - `manual_exchange_rate`에는 `uq_manual_exchange_rate_record` 제약 `UNIQUE (trip_id, created_by_trip_member_id, currency, exchange_date, exchange_method, rate)`를 둔다.
@@ -31,6 +36,9 @@
 - `reference_exchange_rate`에는 `ck_reference_exchange_rate_base_date_range` 제약 `CHECK (base_date <= rate_date AND base_date >= rate_date - 7)`을 둔다.
 - `reference_exchange_rate`는 결제일마다 한 행을 둔다. 고시가 없는 날짜의 행에는 이전에 고시된 환율과 그 기준일을 저장하므로, 같은 고시값이 여러 행에 들어간다.
 - 서버는 `reference_exchange_rate`의 행을 저장한 뒤 갱신하거나 삭제하지 않는다. 과거 고시 환율은 바뀌지 않는다.
+- `reference_exchange_rate_collection`에는 `uq_reference_exchange_rate_collection_provider_rate_date` 제약 `UNIQUE (provider, rate_date)`를 둔다.
+- `reference_exchange_rate_collection`의 `completed_at`은 그 날짜의 `reference_exchange_rate` 행이 `JPY`, `USD`, `EUR`, `CNY` 4개 통화에 모두 있다는 뜻이다.
+- 서버는 `completed_at`이 NULL이 아닌 `reference_exchange_rate_collection`의 행을 갱신하거나 삭제하지 않는다.
 
 ## 처리 흐름
 
@@ -86,6 +94,43 @@ sequenceDiagram
 - 서버는 응답의 `rate`를 소수점 셋째 자리에서 `HALF_UP`으로 반올림한다.
 - 서버는 고시 기관 API를 호출하는 동안 DB 트랜잭션을 열어 두지 않는다.
 - 최종 부담액을 계산하는 환율의 통화는 지출의 결제 통화와 같다.
+
+### 기준 환율 일일 수집
+
+다음은 기준 환율 일일 수집의 처리 순서다.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant Server as 서버
+    participant DB as DB
+    participant Provider as 고시 기관 API
+
+    Server->>DB: 수집을 마치지 않은 날짜 조회
+    loop 오래된 날짜부터
+        Server->>DB: 수집 실행권 획득
+        opt 실행권 획득
+            Server->>DB: 저장한 통화 조회
+            Server->>Provider: 저장하지 않은 통화의 환율 요청
+            alt 고시값 수신
+                Server->>DB: 기준 환율 저장
+                Server->>DB: 수집 완료 기록
+            else 장애나 타임아웃
+                Server->>Server: 수집 실패 로그
+            end
+        end
+    end
+```
+
+- 서버는 매일 03:00(`Asia/Seoul`)에 수집을 시작한다. 근거: [ECB 기준 환율 안내](https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html)는 영업일 16:00 CET 무렵에 환율을 고시한다고 밝힌다.
+- 서버는 서버 날짜(`Asia/Seoul`)의 하루 전부터 14일 전까지의 날짜를 수집 대상으로 정한다.
+- 서버는 `completed_at`이 NULL이 아닌 날짜를 수집하지 않고, 나머지 날짜를 오래된 날짜부터 수집한다.
+- 서버는 날짜마다 `reference_exchange_rate`에 없는 통화만 고시 기관 API로 요청한다.
+- 서버는 [결제일 기준 환율 조회](#결제일-기준-환율-조회)와 같은 저장 조건으로 `reference_exchange_rate`에 행을 저장한다.
+- 4개 통화의 행이 모두 있으면 서버는 그 날짜의 `completed_at`을 기록한다.
+- 고시값의 기준일이 날짜와 다르고 날짜가 서버 날짜보다 2일 미만 이전이면 서버는 행을 저장하지 않는다. 다음 실행에서 그 날짜를 다시 수집한다.
+- 고시 기관이 날짜와 그 이전 7일 안의 고시값을 반환하지 않으면 서버는 행을 저장하지 않는다. 날짜가 수집 대상에서 벗어나기 전까지 다음 실행에서 그 날짜를 다시 수집한다.
+- 서버는 수집 실행권을 10분 동안 유지한다.
 
 ### 지출의 적용 환율
 
@@ -168,6 +213,46 @@ VALUES (:provider, :currency, :paid_date, :base_date, :rate, :now)
 ON CONFLICT (provider, currency, rate_date) DO NOTHING;
 ```
 
+다음 쿼리는 수집 대상 날짜 중 수집을 마친 날짜를 조회한다.
+`:from_date`와 `:to_date`는 수집 대상의 첫 날짜와 마지막 날짜다.
+쿼리는 트랜잭션 없이 실행한다.
+
+```sql
+-- 수집을 마친 날짜
+SELECT rate_date
+FROM reference_exchange_rate_collection
+WHERE provider = :provider
+  AND rate_date BETWEEN :from_date AND :to_date
+  AND completed_at IS NOT NULL;
+```
+
+다음 쿼리는 날짜의 수집 실행권을 얻는다.
+`:lease_expires_at`은 `:now`에 10분을 더한 시각이다.
+영향 행이 1건이면 서버가 실행권을 얻었고, 0건이면 수집을 마쳤거나 다른 실행이 수집 중이다.
+쿼리는 단독 트랜잭션으로 실행한다.
+
+```sql
+-- 수집 실행권 획득
+INSERT INTO reference_exchange_rate_collection (provider, rate_date, lease_expires_at, completed_at, created_at)
+VALUES (:provider, :rate_date, :lease_expires_at, NULL, :now)
+ON CONFLICT (provider, rate_date) DO UPDATE
+SET lease_expires_at = EXCLUDED.lease_expires_at
+WHERE reference_exchange_rate_collection.completed_at IS NULL
+  AND reference_exchange_rate_collection.lease_expires_at <= :now;
+```
+
+다음 쿼리는 날짜의 수집 완료를 기록한다.
+쿼리는 단독 트랜잭션으로 실행한다.
+
+```sql
+-- 수집 완료 기록
+UPDATE reference_exchange_rate_collection
+SET completed_at = :now
+WHERE provider = :provider
+  AND rate_date = :rate_date
+  AND completed_at IS NULL;
+```
+
 다음은 결제일의 고시값이 없는 상황의 가상 예시다.
 서버 날짜는 2026-11-09(월)이고 2026-11-07(토)과 2026-11-08(일)에는 고시가 없다.
 
@@ -191,6 +276,12 @@ ON CONFLICT (provider, currency, rate_date) DO NOTHING;
 - 같은 기록의 삭제를 동시에 요청하면 서버는 한 요청만 행을 삭제하고 나머지 요청을 `404 COMMON_NOT_FOUND`로 거절한다.
 - 같은 고시 기관, 통화와 결제일의 기준 환율 조회가 동시에 오면 서버는 각 요청에서 고시 기관 API를 호출할 수 있다.
 - 같은 고시 기관, 통화와 결제일의 행을 동시에 저장하면 서버는 `ON CONFLICT DO NOTHING`으로 한 행만 저장하고 두 요청 모두 받은 환율로 응답한다.
+- 서버는 고시 기관 API를 호출하는 동안 수집의 DB 트랜잭션을 열어 두지 않는다.
+- 서버 인스턴스 여러 개가 같은 날짜를 동시에 수집하려 하면 서버는 수집 실행권 쿼리로 한 인스턴스에만 실행권을 준다.
+- 수집 실행권 쿼리의 영향 행이 0건이면 서버는 그 날짜를 수집하지 않고 다음 날짜로 넘어간다.
+- 실행권의 만료 시각이 지나도록 수집을 마치지 못하면 다른 실행이 그 날짜의 실행권을 얻는다.
+- 두 실행이 같은 통화를 저장해도 서버는 `ON CONFLICT DO NOTHING`으로 한 행만 저장한다.
+- 수집 완료 기록 쿼리의 영향 행이 0건이면 서버는 다른 실행이 이미 완료를 기록했다고 보고 오류로 처리하지 않는다.
 
 ## 실패 처리
 
@@ -202,6 +293,10 @@ ON CONFLICT (provider, currency, rate_date) DO NOTHING;
 - 서버는 고시 기관의 장애를 고시값이 없는 상태로 판단하지 않는다.
 - 고시 기관 API의 조회에 실패하면 서버는 `reference_exchange_rate`에 행을 저장하지 않는다.
 - API 환율 조회에 실패하면 서버는 임의 환율을 반환하지 않는다.
+- 일일 수집 중 고시 기관이 장애나 타임아웃으로 응답하지 않으면 서버는 그 날짜의 완료를 기록하지 않고 그 실행의 남은 날짜 수집을 중단한다.
+- 일일 수집이 실패하면 서버는 실패한 날짜, 통화와 원인을 로그로 남긴다.
+- 일일 수집이 실패해도 서버는 이미 저장한 통화의 행을 유지하고, 다음 실행에서 저장하지 않은 통화만 요청한다.
+- 일일 수집이 실패해도 서버는 결제일 기준 환율 조회에서 저장한 행이 없으면 고시 기관 API를 호출한다.
 
 ## 검증
 
@@ -225,3 +320,12 @@ ON CONFLICT (provider, currency, rate_date) DO NOTHING;
 - 결제일이 서버 날짜보다 2일 미만 이전이고 기준일이 결제일과 다르면 서버는 행을 저장하지 않는다.
 - 고시 기관 API가 타임아웃되면 서버는 `503`을 반환하고 행을 저장하지 않는다.
 - 고시 기관이 `9.0909`를 반환하면 서버는 `9.0909`를 저장하고 응답의 `rate`를 `9.09`로 반환한다.
+- 수집 대상 날짜의 고시값 기준일이 그 날짜와 같으면 서버는 4개 통화의 행을 저장하고 `completed_at`을 기록한다.
+- 고시가 없는 날짜가 서버 날짜보다 2일 이상 이전이면 서버는 이전 고시값으로 4개 통화의 행을 저장하고 `completed_at`을 기록한다.
+- 고시가 없는 날짜가 서버 날짜보다 1일 이전이면 서버는 행을 저장하지 않고 `completed_at`을 기록하지 않는다.
+- `completed_at`을 기록한 날짜를 `paidDate`로 요청하면 서버는 고시 기관 API를 호출하지 않는다.
+- 고시 기관 API가 수집 중 타임아웃되면 서버는 `completed_at`을 기록하지 않고 실패 로그를 남긴다.
+- 타임아웃으로 실패한 날짜를 다음 실행이 수집하면 서버는 저장하지 않은 통화만 고시 기관 API로 요청한다.
+- 서버 인스턴스 2개가 같은 날짜를 동시에 수집하면 서버는 한 인스턴스만 고시 기관 API를 호출한다.
+- 수집 실행권이 만료되고 `completed_at`이 NULL이면 서버는 다른 실행에 그 날짜의 실행권을 준다.
+- `completed_at`을 기록한 날짜를 다시 수집하려 하면 서버는 실행권을 주지 않는다.
