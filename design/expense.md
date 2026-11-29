@@ -73,7 +73,7 @@ sequenceDiagram
     Server->>Server: 참여, 여행 확정 여부와 소속 검증
     opt 외화 지출이고 환율 출처가 AUTO
         Server->>DB: 결제 통화와 결제일의 기준 환율 조회
-        alt 행 없음
+        alt 행 없음 또는 요청 환율이 기준 환율과 다름
             Server-->>App: 400 오류 응답
         end
     end
@@ -93,7 +93,9 @@ sequenceDiagram
 - 서버는 요청자의 여행 참여, 여행 확정 여부, 결제자와 부담자의 같은 여행 소속을 복합 FK 없이 서버에서 검증한다.
 - 서버는 저장 요청에 계산 결과를 받지 않고 최종 결제액, 참여자별 부담액과 원화 환산액을 직접 계산한다. 근거: [Issue #82 논의 결과](https://github.com/JECT-Study/Billit-5th-Docs/issues/82)
 - 외화 지출의 `exchangeRateSource`가 `AUTO`이면 서버는 `reference_exchange_rate`에서 고시 기관 `ECB`, 결제 통화와 `paidDate`가 같은 행을 조회한다.
-- `AUTO`이면 서버는 요청의 `exchangeRate` 대신 조회한 기준 환율을 소수점 셋째 자리에서 `HALF_UP`으로 반올림해 `expense.exchange_rate`에 저장하고 적용한다. 반올림은 [결제일 기준 환율 조회](exchange-rate.md#결제일-기준-환율-조회)의 응답 `rate`와 같다.
+- `AUTO`이면 서버는 조회한 기준 환율을 소수점 셋째 자리에서 `HALF_UP`으로 반올림해 요청의 `exchangeRate`와 비교한다. 반올림은 [결제일 기준 환율 조회](exchange-rate.md#결제일-기준-환율-조회)의 응답 `rate`와 같다.
+- 두 값이 같으면 서버는 그 값을 `expense.exchange_rate`에 저장하고 적용한다.
+- 회원이 환율을 직접 수정했으면 앱은 `MANUAL`로 보내야 하므로, 두 값이 다르면 서버는 지출을 저장하지 않고 `400`으로 거절한다.
 - `AUTO`이면 서버는 조회한 행의 `provider`와 `base_date`를 `expense.exchange_rate_provider`와 `expense.exchange_rate_base_date`에 저장한다.
 - `exchangeRateSource`가 `MANUAL`이거나 결제 통화가 `KRW`이면 서버는 요청의 `exchangeRate`를 적용하고 `expense.exchange_rate_provider`와 `expense.exchange_rate_base_date`를 NULL로 저장한다.
 - 서버는 지출을 저장하거나 수정할 때 고시 기관 API를 호출하지 않는다.
@@ -156,6 +158,7 @@ sequenceDiagram
 
 - 저장 중 하나라도 실패하면 서버는 같은 트랜잭션에서 저장한 지출, 품목, 부담자 연결과 부담액을 모두 롤백한다.
 - 외화 지출의 `exchangeRateSource`가 `AUTO`인데 결제 통화와 `paidDate`가 같은 기준 환율 행이 없으면 서버는 지출을 저장하지 않고 `400`으로 거절한다.
+- 외화 지출의 `exchangeRateSource`가 `AUTO`인데 `exchangeRate`가 반올림한 기준 환율과 다르면 서버는 지출을 저장하지 않고 `400`으로 거절한다.
 - 입력 금액이 [분배와 할인](../policy/expense.md#분배와-할인)이나 [환산과 자투리](../policy/expense.md#환산과-자투리)의 기준을 벗어나면 서버는 지출을 저장하지 않는다. 오류 응답은 [EXP-03 지출 생성](../api-spec/expense.md#exp-03-지출-생성)을 따른다.
 
 ### 검증
@@ -166,8 +169,9 @@ sequenceDiagram
 - 외화 지출에서 참여자별 `krw_amount`의 합계는 `expense.krw_amount`와 같다.
 - 부담액 저장이 실패하면 서버는 같은 요청의 지출과 품목도 저장하지 않는다.
 - 외화 지출을 `AUTO`로 저장하면 서버는 조회한 기준 환율과 그 행의 `provider`, `base_date`를 지출에 저장한다.
-- 요청의 `exchangeRate`가 기준 환율과 달라도 `AUTO`이면 서버는 기준 환율을 적용한다.
-- 기준 환율 행의 `rate`가 `9.0909`이면 서버는 `expense.exchange_rate`에 `9.09`를 저장한다.
+- `AUTO`인 외화 지출의 `exchangeRate`가 반올림한 기준 환율과 다르면 서버는 지출을 저장하지 않고 `400`을 반환한다.
+- 기준 환율 행의 `rate`가 `9.0909`이고 `AUTO` 요청의 `exchangeRate`가 `9.09`이면 서버는 `expense.exchange_rate`에 `9.09`를 저장한다.
+- 기준 환율 행의 `rate`가 `9.0909`이고 `AUTO` 요청의 `exchangeRate`가 `9.10`이면 서버는 지출을 저장하지 않는다.
 - `MANUAL` 지출이나 원화 지출을 저장하면 서버는 `exchange_rate_provider`와 `exchange_rate_base_date`를 NULL로 저장한다.
 - `AUTO`인 외화 지출의 기준 환율 행이 없으면 서버는 지출을 저장하지 않고 `400`을 반환한다.
 - 지출을 저장하는 동안 서버는 고시 기관 API를 호출하지 않는다.
