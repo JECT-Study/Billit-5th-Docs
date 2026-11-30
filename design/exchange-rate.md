@@ -145,7 +145,7 @@ sequenceDiagram
   - 결제 통화가 `KRW`가 아니다.
   - `exchangeRateSource`가 `MANUAL`이다.
 - 서버는 지출을 수정할 때 요청의 `exchangeRate`가 수정 전 `expense.exchange_rate`와 같으면 자동 저장하지 않는다.
-- 서버는 `created_by_trip_member_id`를 요청자의 여행 참여 정보에서 정하고, `exchange_date`에 `paidDate`를, `exchange_method`에 `expense.payment_method`를 저장한다.
+- 서버는 `created_by_trip_member_id`를 요청자의 여행 참여 정보에서 정하고, `exchange_date`에 `paidDate`를, `exchange_method`에 `expense.payment_method`를 저장한다. 근거: [Issue #77 논의 결과](https://github.com/JECT-Study/Billit-5th-Docs/issues/77)
 - 같은 여행에서 요청자가 결제 통화로 등록한 개인 저장 환율 중 등록 시각이 가장 늦은 기록의 `rate`가 지출의 환율과 같으면 서버는 자동 저장하지 않는다.
 - 서버는 `exchangeRateSource`가 `MANUAL`이면 개인 기록을 그대로 쓴 환율과 회원이 직접 입력한 환율을 구분하지 않고 같은 기준을 적용한다.
 - 서버는 자동 저장을 지출 저장과 같은 트랜잭션에서 실행하고 커밋에 성공한 뒤에 성공 응답을 보낸다.
