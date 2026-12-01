@@ -53,7 +53,8 @@ API 식별자는 화면 정의서 식별자와 별개다.
 
 operationId는 백엔드 OpenAPI [`expense.yml`](https://github.com/JECT-Study/Billit-5th-Server/blob/develop/src/main/resources/api-docs/domains/expense.yml)의 이름이다.
 
-서버가 할인 전 총액, 참여자별 부담액과 원화 환산액을 계산하며, 저장 요청에는 계산 결과를 넣지 않는다. 근거: [Issue #82 논의 결과](https://github.com/JECT-Study/Billit-5th-Docs/issues/82)
+서버가 참여자별 부담액과 원화 환산액을 계산하며, 저장 요청에는 계산 결과를 넣지 않는다. 근거: [Issue #82 논의 결과](https://github.com/JECT-Study/Billit-5th-Docs/issues/82)
+저장 요청에는 할인 후 결제액을 넣고, 할인 전 총액은 서버가 계산한다. 근거: [PR #160](https://github.com/JECT-Study/Billit-5th-Docs/pull/160)
 저장 전 확인 화면의 참여자별 부담액은 앱이 같은 계산 기준으로 계산해 보여 주며, 계산만 하는 API는 두지 않는다. 서버는 앱이 보여 준 값과 저장 값을 비교하지 않고, 저장 응답의 `shares`를 최종 부담액으로 한다. 다른 값이 나오는 문제가 운영 단계에서 생기면 그때 검증을 추가한다. 근거: [Issue #82 논의 결과](https://github.com/JECT-Study/Billit-5th-Docs/issues/82)
 계산 기준은 [분배와 할인](../policy/expense.md#분배와-할인)과 [환산과 자투리](../policy/expense.md#환산과-자투리)를 따른다. 1차 MVP에서는 계산된 개인 부담액의 수기 수정을 제공하지 않는다. 직접 수정한 환율의 자동 저장은 [환율 정책](../policy/exchange-rate.md#지출-환율)을 따른다.
 

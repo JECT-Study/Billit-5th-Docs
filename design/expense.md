@@ -85,7 +85,8 @@ sequenceDiagram
 
 - 부담액 계산 결과를 확인하는 단계는 앱이 계산하며, 서버는 저장 요청을 받기 전까지 호출되지 않는다. 근거: [Issue #82 논의 결과](https://github.com/JECT-Study/Billit-5th-Docs/issues/82)
 - 서버는 요청자의 여행 참여, 여행 확정 여부, 결제자와 부담자의 같은 여행 소속을 복합 FK 없이 서버에서 검증한다.
-- 서버는 저장 요청에 계산 결과를 받지 않고 할인 전 총액, 참여자별 부담액과 원화 환산액을 직접 계산한다. 근거: [Issue #82 논의 결과](https://github.com/JECT-Study/Billit-5th-Docs/issues/82)
+- 서버는 저장 요청에 계산 결과를 받지 않고 참여자별 부담액과 원화 환산액을 직접 계산한다. 근거: [Issue #82 논의 결과](https://github.com/JECT-Study/Billit-5th-Docs/issues/82)
+- 서버는 요청의 `amount`와 할인액으로 할인 전 총액을 계산한다. 근거: [PR #160](https://github.com/JECT-Study/Billit-5th-Docs/pull/160)
 - 서버는 요청의 `exchangeRate`를 `expense.exchange_rate`에 저장하고 적용한다.
 - 외화 지출의 `exchangeRateSource`가 `AUTO`이면 서버는 요청의 `exchangeRateProvider`와 `exchangeRateBaseDate`를 `expense.exchange_rate_provider`와 `expense.exchange_rate_base_date`에 저장한다.
 - `exchangeRateSource`가 `MANUAL`이거나 결제 통화가 `KRW`이면 서버는 `expense.exchange_rate_provider`와 `expense.exchange_rate_base_date`를 NULL로 저장한다.
@@ -101,7 +102,7 @@ sequenceDiagram
 1. 금액과 환율의 범위, 부담 참여자를 검증한다.
 2. 금액을 결제 통화의 최소 단위 정수로 바꾼다.
 3. 요청의 `amount`를 최종 결제액으로 하고, 최종 결제액에 할인액을 더해 할인 전 총액을 구한다.
-4. 할인 전 총액의 자릿수와 품목별 지출의 품목 금액 합계를 검증한다.
+4. 상품 할인이 품목 금액보다 크지 않은지, 할인 전 총액의 자릿수, 품목별 지출의 품목 금액 합계를 이 순서로 검증한다.
 5. 참여자별 부담 비율을 구한다.
 6. 최종 결제액을 부담 비율대로 나누고 자투리를 배정한다.
 7. 최종 결제액을 원화로 환산한다.
@@ -160,6 +161,8 @@ sequenceDiagram
 
 - 할인과 자투리를 반영해도 참여자별 부담액의 합계는 최종 결제액과 같다.
 - 계산한 할인 전 총액의 정수부가 10자리를 넘으면 서버는 지출을 저장하지 않고 `400`을 반환한다.
+- 전체 1/N 지출의 `discountAmount`가 `amount`보다 커도 할인 전 총액의 정수부가 10자리 이하이면 서버는 지출을 저장한다.
+- 품목별 지출의 품목 금액 합계가 할인 전 총액과 다르면 서버는 지출을 저장하지 않고 `400 EXPENSE_AMOUNT_MISMATCH`를 반환한다.
 - 같은 입력으로 두 번 계산하면 서버는 같은 부담액을 저장한다.
 - 10,000원을 세 명이 전체 1/N으로 나누면 서버는 `trip_member_id`가 가장 작은 참여자에게 3,334원을 저장한다.
 - 외화 지출에서 참여자별 `krw_amount`의 합계는 `expense.krw_amount`와 같다.
