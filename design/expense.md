@@ -85,7 +85,7 @@ sequenceDiagram
 
 - 부담액 계산 결과를 확인하는 단계는 앱이 계산하며, 서버는 저장 요청을 받기 전까지 호출되지 않는다. 근거: [Issue #82 논의 결과](https://github.com/JECT-Study/Billit-5th-Docs/issues/82)
 - 서버는 요청자의 여행 참여, 여행 확정 여부, 결제자와 부담자의 같은 여행 소속을 복합 FK 없이 서버에서 검증한다.
-- 서버는 저장 요청에 계산 결과를 받지 않고 최종 결제액, 참여자별 부담액과 원화 환산액을 직접 계산한다. 근거: [Issue #82 논의 결과](https://github.com/JECT-Study/Billit-5th-Docs/issues/82)
+- 서버는 저장 요청에 계산 결과를 받지 않고 할인 전 총액, 참여자별 부담액과 원화 환산액을 직접 계산한다. 근거: [Issue #82 논의 결과](https://github.com/JECT-Study/Billit-5th-Docs/issues/82)
 - 서버는 요청의 `exchangeRate`를 `expense.exchange_rate`에 저장하고 적용한다.
 - 외화 지출의 `exchangeRateSource`가 `AUTO`이면 서버는 요청의 `exchangeRateProvider`와 `exchangeRateBaseDate`를 `expense.exchange_rate_provider`와 `expense.exchange_rate_base_date`에 저장한다.
 - `exchangeRateSource`가 `MANUAL`이거나 결제 통화가 `KRW`이면 서버는 `expense.exchange_rate_provider`와 `expense.exchange_rate_base_date`를 NULL로 저장한다.
@@ -100,20 +100,23 @@ sequenceDiagram
 
 1. 금액과 환율의 범위, 부담 참여자를 검증한다.
 2. 금액을 결제 통화의 최소 단위 정수로 바꾼다.
-3. 최종 결제액을 구한다.
-4. 참여자별 부담 비율을 구한다.
-5. 최종 결제액을 부담 비율대로 나누고 자투리를 배정한다.
-6. 최종 결제액을 원화로 환산한다.
-7. 원화 환산액을 결제 통화 부담액의 비율대로 나누고 자투리를 배정한다.
+3. 요청의 `amount`를 최종 결제액으로 하고, 최종 결제액에 할인액을 더해 할인 전 총액을 구한다.
+4. 할인 전 총액의 자릿수와 품목별 지출의 품목 금액 합계를 검증한다.
+5. 참여자별 부담 비율을 구한다.
+6. 최종 결제액을 부담 비율대로 나누고 자투리를 배정한다.
+7. 최종 결제액을 원화로 환산한다.
+8. 원화 환산액을 결제 통화 부담액의 비율대로 나누고 자투리를 배정한다.
 
-다음 표는 분배 방식별 최종 결제액이다.
+다음 표는 분배 방식별 할인 전 총액이다.
 
-| 분배 방식 | 최종 결제액 |
+| 분배 방식 | 할인 전 총액 |
 | --- | --- |
-| 전체 1/N | `original_amount - discount_amount` |
-| 품목별 | `original_amount - SUM(품목 discount_amount) - expense.discount_amount` |
+| 전체 1/N | `amount + discount_amount` |
+| 품목별 | `amount + SUM(품목 discount_amount) + expense.discount_amount` |
 
-- 상품 할인은 `expense_item.discount_amount`에만 저장하고, 최종 결제액에서 한 번만 뺀다.
+- 서버는 요청의 `amount`를 `expense.amount`에, 계산한 할인 전 총액을 `expense.original_amount`에 저장한다.
+- 상품 할인은 `expense_item.discount_amount`에만 저장하고, 할인 전 총액을 구할 때 한 번만 더한다.
+- 품목별 지출이면 서버는 `SUM(품목 amount)`가 할인 전 총액과 같은지 검증한다. 이 조건은 `SUM(품목 amount - 품목 discount_amount) - expense.discount_amount = amount`와 같다.
 - 부담 비율의 정의는 [분배와 할인](../policy/expense.md#분배와-할인)을, 자투리의 배정 순서와 원화 반올림은 [환산과 자투리](../policy/expense.md#환산과-자투리)를 따른다.
 - 서버는 품목마다 부담자 수의 최소공배수를 곱해 부담 비율을 정수로 구하므로, 비율을 구하는 단계에서 반올림하지 않는다.
 - 서버는 금액에 부담 비율을 곱해 비율의 합으로 나눈 몫을 먼저 배정하고, 남은 최소 단위를 나머지가 큰 참여자부터 1씩 더한다.
@@ -125,11 +128,11 @@ sequenceDiagram
 1. 민지가 12,000원짜리 식사를 결제하고 지훈, 서연과 전체 1/N으로 나눈다. 할인과 환산은 없다.
    결과: `expense` 한 행(결제자 민지, `amount = 12000`, `currency = KRW`, `exchange_rate = 1`)과 `expense_share_amount` 세 행(각 4,000원)을 저장한다. `expense_item`과 `expense_item_member`에는 행을 만들지 않는다.
 
-2. 민지와 지훈이 8,000원짜리 피자를 나누고 민지만 4,000원짜리 음료를 마신다. 피자에만 상품 할인 2,000원이 있다.
-   결과: `expense.original_amount = 12000`, `expense.discount_amount = 0`, `expense.amount = 10000`이다. 피자 행의 `discount_amount`는 2,000원이다. 부담액은 민지 7,000원, 지훈 3,000원이다.
+2. 민지와 지훈이 8,000원짜리 피자를 나누고 민지만 4,000원짜리 음료를 마신다. 피자에만 상품 할인 2,000원이 있어 기록자는 결제 금액 10,000원을 입력한다.
+   결과: `expense.amount = 10000`, `expense.discount_amount = 0`이고, 서버가 계산한 `expense.original_amount = 12000`이다. 피자 행의 `discount_amount`는 2,000원이다. 부담액은 민지 7,000원, 지훈 3,000원이다.
 
-3. 2번 지출에 전체 할인 1,000원이 더 있다.
-   결과: 민지의 할인액은 700원, 지훈은 300원이다. 최종 부담액은 민지 6,300원, 지훈 2,700원이고 합계는 최종 결제액 9,000원이다.
+3. 2번 지출에 전체 할인 1,000원이 더 있어 기록자는 결제 금액 9,000원을 입력한다.
+   결과: 서버가 계산한 `expense.original_amount`는 12,000원이다. 민지의 할인액은 700원, 지훈은 300원이다. 최종 부담액은 민지 6,300원, 지훈 2,700원이고 합계는 최종 결제액 9,000원이다.
 
 4. 민지(`trip_member_id = 3`), 지훈(`5`), 서연(`9`)이 10,000원을 전체 1/N으로 나눈다.
    결과: 3,333원씩 배정하면 1원이 남는다. 세 참여자의 나머지가 같으므로 `trip_member_id`가 가장 작은 민지가 1원을 더 받는다. 부담액은 민지 3,334원, 지훈 3,333원, 서연 3,333원이다.
@@ -156,6 +159,7 @@ sequenceDiagram
 ### 검증
 
 - 할인과 자투리를 반영해도 참여자별 부담액의 합계는 최종 결제액과 같다.
+- 계산한 할인 전 총액의 정수부가 10자리를 넘으면 서버는 지출을 저장하지 않고 `400`을 반환한다.
 - 같은 입력으로 두 번 계산하면 서버는 같은 부담액을 저장한다.
 - 10,000원을 세 명이 전체 1/N으로 나누면 서버는 `trip_member_id`가 가장 작은 참여자에게 3,334원을 저장한다.
 - 외화 지출에서 참여자별 `krw_amount`의 합계는 `expense.krw_amount`와 같다.
