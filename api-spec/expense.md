@@ -53,7 +53,8 @@ API 식별자는 화면 정의서 식별자와 별개다.
 
 operationId는 백엔드 OpenAPI [`expense.yml`](https://github.com/JECT-Study/Billit-5th-Server/blob/develop/src/main/resources/api-docs/domains/expense.yml)의 이름이다.
 
-서버가 최종 결제액, 참여자별 부담액과 원화 환산액을 계산하며, 저장 요청에는 계산 결과를 넣지 않는다. 근거: [Issue #82 논의 결과](https://github.com/JECT-Study/Billit-5th-Docs/issues/82)
+서버가 참여자별 부담액과 원화 환산액을 계산하며, 저장 요청에는 계산 결과를 넣지 않는다. 근거: [Issue #82 논의 결과](https://github.com/JECT-Study/Billit-5th-Docs/issues/82)
+저장 요청에는 할인 후 결제액을 넣고, 할인 전 총액은 서버가 계산한다. 근거: [PR #160](https://github.com/JECT-Study/Billit-5th-Docs/pull/160)
 저장 전 확인 화면의 참여자별 부담액은 앱이 같은 계산 기준으로 계산해 보여 주며, 계산만 하는 API는 두지 않는다. 서버는 앱이 보여 준 값과 저장 값을 비교하지 않고, 저장 응답의 `shares`를 최종 부담액으로 한다. 다른 값이 나오는 문제가 운영 단계에서 생기면 그때 검증을 추가한다. 근거: [Issue #82 논의 결과](https://github.com/JECT-Study/Billit-5th-Docs/issues/82)
 계산 기준은 [분배와 할인](../policy/expense.md#분배와-할인)과 [환산과 자투리](../policy/expense.md#환산과-자투리)를 따른다. 1차 MVP에서는 계산된 개인 부담액의 수기 수정을 제공하지 않는다. 직접 수정한 환율의 자동 저장은 [환율 정책](../policy/exchange-rate.md#지출-환율)을 따른다.
 
@@ -283,7 +284,7 @@ Content-Type: `application/json`
   "paidDate": "2026-11-05",
   "paymentMethod": "CARD",
   "payerTripMemberId": "participant-example-a",
-  "originalAmount": "12000.00",
+  "amount": "12000.00",
   "discountAmount": "0.00",
   "exchangeRate": "1.00",
   "exchangeRateSource": "MANUAL",
@@ -356,11 +357,11 @@ HTTP `201 Created`와 생성한 지출의 주소(`/api/v1/trips/{tripId}/expense
 | 400 | `COMMON_INVALID_REQUEST` | `Idempotency-Key`가 없거나 UUID 형식이 아님 |
 | 400 | `COMMON_INVALID_REQUEST` | 필수값이 없거나 형식 또는 값의 범위가 올바르지 않음 |
 | 400 | `COMMON_INVALID_REQUEST` | `splitType`에 맞지 않게 `tripMemberIds`나 `items`를 보냄 |
-| 400 | `COMMON_INVALID_REQUEST` | 최소 단위보다 작은 금액, KRW 지출의 `1.00`이 아닌 환율, 품목 금액보다 큰 상품 할인, 0 미만인 최종 결제액이나 정수부가 10자리를 넘는 원화 환산액 |
+| 400 | `COMMON_INVALID_REQUEST` | 최소 단위보다 작은 금액, KRW 지출의 `1.00`이 아닌 환율, 품목 금액보다 큰 상품 할인, 정수부가 10자리를 넘는 할인 전 총액이나 원화 환산액 |
 | 400 | `COMMON_INVALID_REQUEST` | `exchangeRateSource`가 `AUTO`인 외화 지출에 `exchangeRateProvider`나 `exchangeRateBaseDate`가 없음, 제공 기관이 공백뿐이거나 50자를 넘음, 기준일이 `paidDate`보다 늦거나 7일을 넘게 이름 |
 | 400 | `COMMON_INVALID_REQUEST` | `exchangeRateSource`가 `MANUAL`이거나 원화 지출인데 `exchangeRateProvider`나 `exchangeRateBaseDate`를 보냄 |
 | 400 | `EXPENSE_INVALID_SHARES` | 결제자가 참여 중인 로그인 참여자가 아니거나, 부담자가 없거나 겹치거나 참여 중인 로그인 참여자나 비로그인 참여자가 아님 |
-| 400 | `EXPENSE_AMOUNT_MISMATCH` | 품목별 지출에서 상품 할인 전 품목 금액의 합계가 `originalAmount`와 다름 |
+| 400 | `EXPENSE_AMOUNT_MISMATCH` | 품목별 지출에서 상품 할인 전 품목 금액의 합계가 `amount`에 상품 할인 합계와 `discountAmount`를 더한 할인 전 총액과 다름 |
 | 401 | `COMMON_UNAUTHORIZED` | Access Token이 없거나 만료되었거나 올바르지 않음 |
 | 403 | `COMMON_FORBIDDEN` | 요청한 회원이 이 여행에 참여 중이 아님 |
 | 404 | `COMMON_NOT_FOUND` | 여행이 없거나 삭제됨 |
@@ -372,7 +373,7 @@ HTTP `201 Created`와 생성한 지출의 주소(`/api/v1/trips/{tripId}/expense
 요청한 회원이 지출의 기록자가 된다.
 결제자가 이 여행에 참여 중인 로그인 참여자가 아니면 서버는 요청을 거절한다.
 부담자가 이 여행에 참여 중인 로그인 참여자나 비로그인 참여자가 아니면 서버는 요청을 거절한다.
-서버는 [분배와 할인](../policy/expense.md#분배와-할인)과 [환산과 자투리](../policy/expense.md#환산과-자투리)의 기준으로 최종 결제액, 참여자별 부담액과 원화 환산액을 계산하고 지출, 품목과 부담액을 한 번에 저장한다.
+서버는 [분배와 할인](../policy/expense.md#분배와-할인)과 [환산과 자투리](../policy/expense.md#환산과-자투리)의 기준으로 할인 전 총액, 참여자별 부담액과 원화 환산액을 계산하고 지출, 품목과 부담액을 한 번에 저장한다.
 하나라도 저장에 실패하면 서버는 아무것도 저장하지 않고, 저장 고유키도 성공으로 기록하지 않는다.
 
 서버는 요청의 `exchangeRate`를 지출에 저장하고 적용한다.
@@ -619,7 +620,7 @@ Content-Type: `application/json`
   "paidDate": "2026-11-05",
   "paymentMethod": "CARD",
   "payerTripMemberId": "participant-example-a",
-  "originalAmount": "12000.00",
+  "amount": "12000.00",
   "discountAmount": "0.00",
   "exchangeRate": "1.00",
   "exchangeRateSource": "MANUAL",
@@ -689,11 +690,11 @@ HTTP `200 OK`를 반환한다.
 | 400 | `COMMON_INVALID_REQUEST` | `X-Lock-Token`이 없거나 UUID 형식이 아님 |
 | 400 | `COMMON_INVALID_REQUEST` | 필수값이 없거나 형식 또는 값의 범위가 올바르지 않음 |
 | 400 | `COMMON_INVALID_REQUEST` | `splitType`에 맞지 않게 `tripMemberIds`나 `items`를 보냄 |
-| 400 | `COMMON_INVALID_REQUEST` | 최소 단위보다 작은 금액, KRW 지출의 `1.00`이 아닌 환율, 품목 금액보다 큰 상품 할인, 0 미만인 최종 결제액이나 정수부가 10자리를 넘는 원화 환산액 |
+| 400 | `COMMON_INVALID_REQUEST` | 최소 단위보다 작은 금액, KRW 지출의 `1.00`이 아닌 환율, 품목 금액보다 큰 상품 할인, 정수부가 10자리를 넘는 할인 전 총액이나 원화 환산액 |
 | 400 | `COMMON_INVALID_REQUEST` | `exchangeRateSource`가 `AUTO`인 외화 지출에 `exchangeRateProvider`나 `exchangeRateBaseDate`가 없음, 제공 기관이 공백뿐이거나 50자를 넘음, 기준일이 `paidDate`보다 늦거나 7일을 넘게 이름 |
 | 400 | `COMMON_INVALID_REQUEST` | `exchangeRateSource`가 `MANUAL`이거나 원화 지출인데 `exchangeRateProvider`나 `exchangeRateBaseDate`를 보냄 |
 | 400 | `EXPENSE_INVALID_SHARES` | 새로 지정한 결제자가 참여 중인 로그인 참여자가 아니거나, 부담자가 없거나 겹치거나 새로 지정한 부담자가 참여 중인 로그인 참여자나 비로그인 참여자가 아님 |
-| 400 | `EXPENSE_AMOUNT_MISMATCH` | 품목별 지출에서 상품 할인 전 품목 금액의 합계가 `originalAmount`와 다름 |
+| 400 | `EXPENSE_AMOUNT_MISMATCH` | 품목별 지출에서 상품 할인 전 품목 금액의 합계가 `amount`에 상품 할인 합계와 `discountAmount`를 더한 할인 전 총액과 다름 |
 | 401 | `COMMON_UNAUTHORIZED` | Access Token이 없거나 만료되었거나 올바르지 않음 |
 | 403 | `COMMON_FORBIDDEN` | 요청한 회원이 이 여행에 참여 중이 아니거나, 지출 기록자도 여행 관리자도 아님 |
 | 404 | `COMMON_NOT_FOUND` | 여행이나 지출이 없거나 삭제됐거나, 지출이 이 여행의 지출이 아님 |
@@ -836,7 +837,7 @@ JSON Part `request`의 필드:
     "name": "식사",
     "paidDate": "2026-11-05",
     "currency": "KRW",
-    "originalAmount": "12000.00",
+    "amount": "12000.00",
     "discountAmount": null,
     "items": []
   }
@@ -873,6 +874,7 @@ JSON Part `request`의 필드:
 `splitType`이 `BY_ITEM`이면 서버는 인식한 품목과 품목별 할인을 그대로 반환한다.
 통화가 KRW, JPY, USD, EUR, CNY가 아니면 서버는 `currency`를 `null`로 반환한다.
 금액이 0 미만이거나 정수부가 10자리를 넘거나 소수점 이하가 2자리를 넘으면 서버는 그 금액을 `null`로 반환한다.
+`splitType`이 `EQUAL`이면 서버는 상품 할인을 더한 `discountAmount`에도 같은 기준을 적용해, 범위를 벗어나면 `null`로 반환한다.
 
 일부 필드를 인식하지 못해도 서버는 인식한 부분 결과를 `200 OK`로 반환한다.
 서버는 인식하지 못한 단일 필드와 품목의 필드를 `null`로 반환한다.
@@ -892,7 +894,7 @@ JSON Part `request`의 필드:
     "name": null,
     "paidDate": null,
     "currency": null,
-    "originalAmount": null,
+    "amount": null,
     "discountAmount": null,
     "items": []
   }
@@ -971,8 +973,8 @@ JSON Part `request`의 필드:
 | `paidDate` | String | 필수 | 없음 | YYYY-MM-DD. 사용자가 입력한 현지 결제 날짜. 시각은 수집하지 않으며 UTC 변환 없음. |
 | `paymentMethod` | String | 필수 | 없음 | `CARD`는 일반 카드, `CASH`는 현금, `TRAVEL_CARD`는 트래블 카드다. |
 | `payerTripMemberId` | String | 필수 | 없음 | 실제 결제자의 여행 참여자 ID. 이 여행에 참여 중인 로그인 참여자만 지정할 수 있다. 지출 수정의 예외는 [EXP-07 지출 수정](#exp-07-지출-수정)의 처리 규칙을 따른다. |
-| `originalAmount` | String | 필수 | 없음 | 할인 전 총액. 0 이상이고 정수부 10자리 이하인 소수점 이하 2자리 문자열. 결제 통화의 최소 단위보다 작은 소수는 받지 않으며 KRW와 JPY는 소수 부분이 `.00`이어야 한다. |
-| `discountAmount` | String | 선택 | "0.00" | 전체 할인액. 형식은 `originalAmount`와 같다. null은 보낼 수 없다. |
+| `amount` | String | 필수 | 없음 | 할인 후 결제액. 상품 할인과 전체 할인을 모두 적용한 뒤 실제로 결제한 총액이며 세금과 봉사료를 포함한다. 0 이상이고 정수부 10자리 이하인 소수점 이하 2자리 문자열. 결제 통화의 최소 단위보다 작은 소수는 받지 않으며 KRW와 JPY는 소수 부분이 `.00`이어야 한다. 전체 1/N이면 영수증의 상품 할인은 `discountAmount`에 더해 보낸다. 할인 전 총액은 서버가 이 값과 할인액으로 계산한다. |
+| `discountAmount` | String | 선택 | "0.00" | 전체 할인액. 형식은 `amount`와 같다. null은 보낼 수 없다. |
 | `exchangeRate` | String | 필수 | 없음 | 결제 통화 1단위의 원화 금액. 0보다 크고 정수부 10자리 이하인 소수점 이하 2자리 문자열. KRW 지출은 `1.00`이어야 한다. |
 | `exchangeRateSource` | String | 필수 | 없음 | `AUTO`, `MANUAL` 중 하나. `AUTO`는 FX-03이 반환한 환율을 고치지 않고 쓴 경우이고, 환율을 직접 수정했으면 `MANUAL`을 보낸다. |
 | `exchangeRateProvider` | String | 조건부 | 없음 | 외화 지출의 `exchangeRateSource`가 `AUTO`이면 필수이며 FX-03 응답의 `provider`를 그대로 보낸다. 공백뿐이거나 50자를 넘으면 400. `MANUAL`이거나 원화 지출이면 보낼 수 없고, 보내면 400. |
@@ -985,7 +987,7 @@ JSON Part `request`의 필드:
 | 필드 | 타입 | 필수 | 기본값 | 규칙 |
 | --- | --- | --- | --- | --- |
 | `name` | String | 선택 | 없음 | 품목명. 1~50자이며 공백이 아닌 문자를 하나 이상 포함한다. 생략하거나 null이면 이름 없는 품목이다. |
-| `amount` | String | 필수 | 없음 | 상품 할인 전 품목 금액. 형식은 [ExpenseInput](#expenseinput)의 `originalAmount`와 같다. |
+| `amount` | String | 필수 | 없음 | 상품 할인 전 품목 금액. 형식은 [ExpenseInput](#expenseinput)의 `amount`와 같다. |
 | `discountAmount` | String | 필수 | 없음 | 이 품목에만 적용하는 상품 할인액. 형식은 `amount`와 같고 `amount`보다 클 수 없다. |
 | `tripMemberIds` | Array&lt;String&gt; | 필수 | 없음 | 품목 부담자의 여행 참여자 ID. 1명 이상이고 겹칠 수 없으며, 이 여행에 참여 중인 로그인 참여자나 비로그인 참여자만 지정할 수 있다. 지출 수정의 예외는 [EXP-07 지출 수정](#exp-07-지출-수정)의 처리 규칙을 따른다. |
 
@@ -1009,7 +1011,7 @@ JSON Part `request`의 필드:
 | `name` | String | 예 | 항상 | 지출명으로 쓸 가맹점 이름. 인식하지 못하면 null. 사용자 확인과 수정 전 데이터이며 지출명 최대 길이(50자)를 넘을 수 있다. |
 | `paidDate` | String | 예 | 항상 | YYYY-MM-DD. 영수증의 현지 결제 날짜. 인식 실패 시 null. 시각은 반환하지 않음. |
 | `currency` | String | 예 | 항상 | KRW, JPY, USD, EUR, CNY 중 하나. 인식하지 못했거나 그 밖의 통화면 null. |
-| `originalAmount` | String | 예 | 항상 | 소수점 이하 2자리 할인 전 결제 총액. 세금과 봉사료를 포함한다. 인식 실패 시 null. |
+| `amount` | String | 예 | 항상 | 소수점 이하 2자리 할인 후 결제액. 상품 할인과 전체 할인을 모두 적용한 뒤 실제로 결제한 총액이며 세금과 봉사료를 포함한다. [ExpenseInput](#expenseinput)의 `amount`와 같은 뜻이다. 인식 실패 시 null. |
 | `discountAmount` | String | 예 | 항상 | 전체 할인액. `splitType`이 `EQUAL`이면 품목의 상품 할인을 더한 값. 할인이 없거나 인식하지 못하면 null. |
 | `items` | Array&lt;[RecognizedItem](#recognizeditem)&gt; | 아니요 | 항상 | 인식된 품목. `splitType`이 `EQUAL`이거나 품목을 인식하지 못하면 빈 배열. |
 
@@ -1032,7 +1034,7 @@ JSON Part `request`의 필드:
 | 404 | `COMMON_NOT_FOUND` | 경로에 지정한 ID에 해당하는 대상을 찾을 수 없음 |
 | 401 | `COMMON_UNAUTHORIZED` | Access Token이 없거나 만료되었거나 올바르지 않음 |
 | 415 | `COMMON_UNSUPPORTED_MEDIA_TYPE` | 요청이나 Part의 Content-Type을 지원하지 않음 |
-| 400 | `EXPENSE_AMOUNT_MISMATCH` | 품목별 지출에서 상품 할인 전 품목 금액의 합계가 할인 전 총액과 다름 |
+| 400 | `EXPENSE_AMOUNT_MISMATCH` | 품목별 지출에서 상품 할인 전 품목 금액의 합계가 서버가 계산한 할인 전 총액과 다름 |
 | 409 | `EXPENSE_EDIT_LOCKED` | 수정 잠금이 아직 유효함 |
 | 409 | `EXPENSE_EDIT_LOCK_INVALID` | 현재 수정 잠금이 유효하지 않음 |
 | 409 | `EXPENSE_IDEMPOTENCY_KEY_REUSED` | 지출 생성 고유키를 다른 회원이나 다른 여행에서 이미 사용했거나, 그 키로 만든 지출이 삭제됨 |
