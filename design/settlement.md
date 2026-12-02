@@ -17,6 +17,8 @@
 | --- | --- | --- | --- |
 | `settlement.trip_id` | `BIGINT` | NOT NULL, FK `trip.id` | 정산의 여행 |
 | `settlement.status` | `settlement_status` | NOT NULL | 정산 상태. `DRAFT`, `IN_PROGRESS`, `COMPLETED`, `CANCELED` 중 하나 |
+| `settlement.preparation_lock_owner_trip_member_id` | `BIGINT` | NULL, FK `trip_member.id` | 준비를 시작한 관리자. NULL이면 준비 잠금이 없음 |
+| `settlement.preparation_lock_token` | `UUID` | NULL | 준비 잠금 토큰. 준비를 시작할 때마다 새로 발급하며, NULL이면 준비 잠금이 없음 |
 | `settlement.preparation_lock_expires_at` | `TIMESTAMPTZ` | NULL | 준비 잠금 만료 시각. NULL이면 준비 잠금이 없음 |
 | `settlement.deleted_at` | `TIMESTAMPTZ` | NULL | 만료되거나 정상 이탈한 준비 정산의 논리 삭제 시각. NULL이면 삭제하지 않은 정산 |
 
@@ -61,13 +63,16 @@ sequenceDiagram
 - 개별 선택의 ID 목록에 중복이 있으면 서버는 중복을 제거한 ID 집합으로 검증, 잠금과 계산을 실행한다.
 - 전체 선택이면 서버는 같은 여행에서 필터에 맞는 정산 가능 지출 중 제외 ID를 뺀 지출을 대상으로 정한다.
 - 서버는 전체 선택의 조회 범위를 앱이 불러온 페이지로 제한하지 않는다.
-- 서버는 전체 선택 시점에 확정한 대상 ID 범위를 유지한다.
-- 서버는 선택한 뒤 새로 만들어지거나 필터에 새로 맞게 된 지출을 대상에 넣지 않는다.
-- 결제일을 바꿔 선택 당시의 필터에서 벗어난 지출도 서버는 선택 ID 범위에 유지한다.
+- 서버는 전체 선택의 대상을 정산 준비 요청을 받은 시점에 필터를 실행해 구한다. 근거: [Issue #93 논의 결과](https://github.com/JECT-Study/Billit-5th-Docs/issues/93)
+- 앱에서 전체 선택을 누른 뒤 요청 전에 새로 만들어지거나 필터에 새로 맞게 된 지출도 대상에 들어간다.
+- 실제로 점유한 대상은 정산 준비 응답의 `expenseIds`로 확인한다.
+- 서버는 제외 ID 중 전체 선택의 대상에 없는 ID를 무시한다.
+- 서버는 전체 선택의 대상에서 만료되지 않은 수정 잠금이 있는 지출(수정 중)을 뺀다. 지출 목록에서 선택할 수 없는 지출이기 때문이다.
+- 한 번의 정산 준비에는 중복을 제거한 지출을 512건까지 넣는다. 근거: [Issue #96 논의 결과](https://github.com/JECT-Study/Billit-5th-Docs/issues/96)
 - 서버는 선택한 지출의 금액과 품목으로 정산 준비 시점의 최신 저장값을 쓴다. 대상 ID를 유지하는 것은 과거 금액과 품목을 쓰는 스냅샷이 아니다.
 - 선택한 뒤 지출 내용이 바뀌어도 서버는 회원에게 재확인을 요구하지 않는다.
 - 서버는 `DRAFT`를 만들 때 `created_at`을 NULL로 둔다.
-- 서버는 `DRAFT`를 만들 때 준비 만료 시각을 기록한다.
+- 서버는 `DRAFT`를 만들 때 준비 만료 시각을 시작 시각에서 10분 뒤로 기록하고 초 단위로 내린다. 근거: [Issue #94 논의 결과](https://github.com/JECT-Study/Billit-5th-Docs/issues/94)
 - 정상 이탈의 처리 순서는 [만료된 정산 준비 정리](#만료된-정산-준비-정리)와 같다.
 - 정상 이탈에서 서버는 만료 조건 대신 요청자의 준비 소유권과 토큰을 검증한다.
 - 서버는 발행한 정산을 정상 이탈 경로로 논리 삭제하지 않는다.
@@ -85,18 +90,26 @@ SET settlement_id = :settlement_id,
     edit_lock_owner_trip_member_id = NULL,
     edit_lock_token = NULL,
     edit_lock_expires_at = NULL
-WHERE id IN (:expense_ids)
+WHERE id IN (
+      SELECT id
+      FROM expense
+      WHERE id IN (:expense_ids)
+      ORDER BY id
+      FOR UPDATE
+  )
   AND trip_id = :trip_id
   AND deleted_at IS NULL
   AND settlement_id IS NULL
   AND (
       edit_lock_expires_at IS NULL
       OR edit_lock_expires_at <= :now
-  )
-RETURNING id;
+  );
 ```
 
 이 쿼리는 만료된 수정 잠금의 값을 정산 점유와 함께 비운다.
+서버는 갱신한 행 수가 선택한 지출 수보다 적으면 트랜잭션을 롤백한다.
+하위 쿼리는 지출 ID 오름차순으로 행 잠금을 얻어, 겹치는 지출을 점유하는 두 요청이 교착 상태에 빠지지 않게 한다. 근거: [Issue #97 논의 결과](https://github.com/JECT-Study/Billit-5th-Docs/issues/97)
+행 잠금을 기다린 뒤에는 PostgreSQL이 갱신된 행으로 바깥 조건을 다시 판단한다.
 
 서버는 관리자 권한과 준비 소유권을 검증한 뒤 아래 쿼리를 단독 트랜잭션에서 실행한다.
 다음 쿼리는 토큰이 맞고 만료되지 않은 준비 정산의 만료 시각을 늘린다.
@@ -119,7 +132,8 @@ RETURNING id, preparation_lock_expires_at;
 - 서버는 `DRAFT` 저장과 선택한 지출의 점유를 한 트랜잭션에서 실행한다.
 - 서버는 점유 UPDATE가 반환한 지출 수를 중복을 제거한 선택 지출 수와 비교한다.
 - 서버는 `:now`와 `:expires_at`을 앱의 입력이 아니라 서버 시각으로 계산한다.
-- 서버는 행 잠금을 기다린 뒤에 현재 시각과 새 만료 시각을 다시 계산한다.
+- 정산 준비 시작은 점유 UPDATE 직전에 서버 시각을 한 번 구하고, 행 잠금을 기다린 뒤에는 바뀐 행으로 조건만 다시 판단한다.
+- 준비 연장, 준비 취소와 만료 정리는 정산 행을 잠근 뒤의 서버 시각으로 판단한다. 근거: [Issue #97 논의 결과](https://github.com/JECT-Study/Billit-5th-Docs/issues/97)
 - 서버는 활성 정산의 조회, 이어받기, 연장과 발행에 `deleted_at IS NULL` 조건을 직접 쓴다. 전역 필터가 자동으로 제외한다고 가정하지 않는다.
 
 ### 실패 처리
@@ -192,11 +206,12 @@ RETURNING id, preparation_lock_expires_at;
 ## 만료된 정산 준비 정리
 
 지출 획득이 만료된 준비 정산의 점유 때문에 실패하면 서버는 그 정산의 행을 잠근다.
-서버는 지출 점유 해제와 정산 논리 삭제를 한 트랜잭션에서 실행한다.
+서버는 지출 점유 해제와 정산 논리 삭제를 원래 요청과 같은 트랜잭션에서 실행한다.
+서버는 요청이 들어올 때만 정리하고 주기적으로 정리하는 스케줄러는 두지 않는다. 근거: [Issue #119 논의 결과](https://github.com/JECT-Study/Billit-5th-Docs/issues/119)
 
 ### 처리 흐름
 
-다음은 만료된 준비 정산을 정리한 뒤 지출 획득을 다시 시도하는 호출 순서다.
+다음은 수정 잠금 획득이 만료된 준비 정산을 정리한 뒤 다시 시도하는 호출 순서다.
 
 ```mermaid
 sequenceDiagram
@@ -205,26 +220,23 @@ sequenceDiagram
     participant Server as 서버
     participant DB as DB
 
-    App->>Server: 수정 잠금 획득 또는 정산 준비 요청
+    App->>Server: 수정 잠금 획득 요청
     Server->>DB: 조건부 UPDATE expense
     DB-->>Server: 정산 점유가 있어 0건 갱신
-    Server->>DB: BEGIN
-    Server->>DB: 미삭제 정산 SELECT FOR UPDATE
+    Server->>DB: 점유한 정산 SELECT FOR UPDATE
     alt 미삭제 DRAFT이며 만료됨
         Server->>DB: 지출 settlement_id 해제
         Server->>DB: DRAFT의 deleted_at과 updated_at 기록
-        Server->>DB: COMMIT
-        Server->>DB: 원래 지출 획득 조건부 UPDATE 재시도
-        Server-->>App: 획득 결과
-    else 발행됨, 연장됨 또는 미삭제 행 없음
-        Server->>DB: ROLLBACK
-        Server-->>App: 획득 실패
     end
+    Server->>DB: 조건부 UPDATE expense 재시도
+    Server->>DB: COMMIT
+    Server-->>App: 획득 결과
 ```
 
 - 서버는 `settlement_id`가 남았다는 이유만으로 지출을 계속 차단하지 않고, 가리키는 정산이 만료된 준비 정산인지 확인한다.
 - 서버는 정산 행을 잠근 뒤에 현재 시각을 다시 확인한다.
-- 원래 요청이 정산 준비이면 서버는 정리를 커밋한 뒤 새 `DRAFT` 저장부터 다시 실행한다. 처음 시도의 `DRAFT`는 점유 실패로 이미 롤백되었기 때문이다.
+- 수정 잠금 획득은 정리 결과와 관계없이 한 번 더 시도한다. 같은 준비에 묶인 다른 지출의 요청이 먼저 정리했을 수 있기 때문이다.
+- 정산 준비 시작은 점유하기 전에 그 여행의 만료된 준비를 먼저 정리하고 같은 트랜잭션에서 이어간다. 시작이 실패하면 정리도 롤백되며, 다음 요청이 다시 정리한다. 근거: [JECT-Study/Billit-5th-Server#139](https://github.com/JECT-Study/Billit-5th-Server/pull/139)
 - 정리 대상은 삭제되지 않았고 `status = DRAFT`이며 `preparation_lock_expires_at`이 현재 시각 이하인 정산이다.
 - 서버는 정리한 정산 행을 지우지 않고 `deleted_at`을 기록한다.
 - 서버는 논리 삭제를 이유로 FK를 끊거나 `expense.settlement_id`를 자동으로 비우지 않는다.
@@ -316,7 +328,7 @@ RETURNING id;
 
 | 이름 | 타입 | 제약 | 뜻 |
 | --- | --- | --- | --- |
-| `settlement.settlement_method` | `settlement_method` | NOT NULL | 정산 방식. `SINGLE_CURRENCY`(원화 통합)와 `BY_CURRENCY`(통화별) |
+| `settlement.settlement_method` | `settlement_method` | NULL | 정산 방식. `SINGLE_CURRENCY`(원화 통합)와 `BY_CURRENCY`(통화별). NULL이면 준비 중이라 아직 고르지 않음 |
 | `settlement.settlement_currency` | `CHAR(3)` | NULL | 원화 통합의 정산 통화. NULL이면 통화별 정산 |
 | `settlement.created_at` | `TIMESTAMPTZ` | NULL | 정산 확정 시각. NULL이면 확정 전 |
 | `settlement_expense.settlement_id` | `BIGINT` | NOT NULL, FK `settlement.id` | 포함 지출을 연결한 정산 |
@@ -332,6 +344,7 @@ RETURNING id;
 
 - 서버는 발행 시각을 `settlement.created_at`에 기록한다.
 - `settlement`에는 `issued_at`을 두지 않는다.
+- 정산 Entity는 저장할 때 생성 시각을 기록하는 공통 `BaseEntity`를 상속하지 않고, 준비를 시작한 시각은 따로 보존하지 않는다. 근거: [Issue #102 논의 결과](https://github.com/JECT-Study/Billit-5th-Docs/issues/102)
 - `settlement_expense`는 `(settlement_id, expense_id)` 조합을 한 행만 두고, `expense_id` 단독 UNIQUE는 두지 않는다.
 - 서버는 금액 0원인 `transfer` 행을 저장하지 않는다.
 - 서버는 송금인과 수령인을 `trip_member.id`로 저장한다. 비로그인 참여자도 송금인이 될 수 있다.
