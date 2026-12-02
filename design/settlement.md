@@ -132,7 +132,8 @@ RETURNING id, preparation_lock_expires_at;
 - 서버는 `DRAFT` 저장과 선택한 지출의 점유를 한 트랜잭션에서 실행한다.
 - 서버는 점유 UPDATE가 반환한 지출 수를 중복을 제거한 선택 지출 수와 비교한다.
 - 서버는 `:now`와 `:expires_at`을 앱의 입력이 아니라 서버 시각으로 계산한다.
-- 서버는 행 잠금을 기다린 뒤에 현재 시각과 새 만료 시각을 다시 계산한다.
+- 정산 준비 시작은 점유 UPDATE 직전에 서버 시각을 한 번 구하고, 행 잠금을 기다린 뒤에는 바뀐 행으로 조건만 다시 판단한다.
+- 준비 연장, 준비 취소와 만료 정리는 정산 행을 잠근 뒤의 서버 시각으로 판단한다. 근거: [Issue #97 논의 결과](https://github.com/JECT-Study/Billit-5th-Docs/issues/97)
 - 서버는 활성 정산의 조회, 이어받기, 연장과 발행에 `deleted_at IS NULL` 조건을 직접 쓴다. 전역 필터가 자동으로 제외한다고 가정하지 않는다.
 
 ### 실패 처리
@@ -205,11 +206,12 @@ RETURNING id, preparation_lock_expires_at;
 ## 만료된 정산 준비 정리
 
 지출 획득이 만료된 준비 정산의 점유 때문에 실패하면 서버는 그 정산의 행을 잠근다.
-서버는 지출 점유 해제와 정산 논리 삭제를 한 트랜잭션에서 실행한다.
+서버는 지출 점유 해제와 정산 논리 삭제를 원래 요청과 같은 트랜잭션에서 실행한다.
+서버는 요청이 들어올 때만 정리하고 주기적으로 정리하는 스케줄러는 두지 않는다. 근거: [Issue #119 논의 결과](https://github.com/JECT-Study/Billit-5th-Docs/issues/119)
 
 ### 처리 흐름
 
-다음은 만료된 준비 정산을 정리한 뒤 지출 획득을 다시 시도하는 호출 순서다.
+다음은 수정 잠금 획득이 만료된 준비 정산을 정리한 뒤 다시 시도하는 호출 순서다.
 
 ```mermaid
 sequenceDiagram
@@ -218,26 +220,23 @@ sequenceDiagram
     participant Server as 서버
     participant DB as DB
 
-    App->>Server: 수정 잠금 획득 또는 정산 준비 요청
+    App->>Server: 수정 잠금 획득 요청
     Server->>DB: 조건부 UPDATE expense
     DB-->>Server: 정산 점유가 있어 0건 갱신
-    Server->>DB: BEGIN
-    Server->>DB: 미삭제 정산 SELECT FOR UPDATE
+    Server->>DB: 점유한 정산 SELECT FOR UPDATE
     alt 미삭제 DRAFT이며 만료됨
         Server->>DB: 지출 settlement_id 해제
         Server->>DB: DRAFT의 deleted_at과 updated_at 기록
-        Server->>DB: COMMIT
-        Server->>DB: 원래 지출 획득 조건부 UPDATE 재시도
-        Server-->>App: 획득 결과
-    else 발행됨, 연장됨 또는 미삭제 행 없음
-        Server->>DB: ROLLBACK
-        Server-->>App: 획득 실패
     end
+    Server->>DB: 조건부 UPDATE expense 재시도
+    Server->>DB: COMMIT
+    Server-->>App: 획득 결과
 ```
 
 - 서버는 `settlement_id`가 남았다는 이유만으로 지출을 계속 차단하지 않고, 가리키는 정산이 만료된 준비 정산인지 확인한다.
 - 서버는 정산 행을 잠근 뒤에 현재 시각을 다시 확인한다.
-- 원래 요청이 정산 준비이면 서버는 정리를 커밋한 뒤 새 `DRAFT` 저장부터 다시 실행한다. 처음 시도의 `DRAFT`는 점유 실패로 이미 롤백되었기 때문이다.
+- 수정 잠금 획득은 정리 결과와 관계없이 한 번 더 시도한다. 같은 준비에 묶인 다른 지출의 요청이 먼저 정리했을 수 있기 때문이다.
+- 정산 준비 시작은 점유하기 전에 그 여행의 만료된 준비를 먼저 정리하고 같은 트랜잭션에서 이어간다. 시작이 실패하면 정리도 롤백되며, 다음 요청이 다시 정리한다. 근거: [JECT-Study/Billit-5th-Server#139](https://github.com/JECT-Study/Billit-5th-Server/pull/139)
 - 정리 대상은 삭제되지 않았고 `status = DRAFT`이며 `preparation_lock_expires_at`이 현재 시각 이하인 정산이다.
 - 서버는 정리한 정산 행을 지우지 않고 `deleted_at`을 기록한다.
 - 서버는 논리 삭제를 이유로 FK를 끊거나 `expense.settlement_id`를 자동으로 비우지 않는다.

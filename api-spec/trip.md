@@ -1252,6 +1252,7 @@ HTTP `204 No Content`를 반환한다.
 
 지출 기록이나 정산 기록이 하나라도 있으면 서버는 삭제를 거절한다.
 서버는 삭제한 지출을 지출 기록으로 세지 않는다. 근거: [JECT-Study/Billit-5th-Server#86](https://github.com/JECT-Study/Billit-5th-Server/pull/86)
+서버는 발행한 정산(진행 중, 완료, 발행 뒤 취소)을 정산 기록으로 세고, 논리 삭제한 정산 준비는 세지 않는다. 근거: [JECT-Study/Billit-5th-Server#140](https://github.com/JECT-Study/Billit-5th-Server/pull/140)
 여행을 삭제하면 서버는 모든 참여자의 목록에서 여행을 제거한다.
 여행을 삭제하면 서버는 초대와 상세 접근을 차단한다.
 이미 삭제한 여행을 다시 삭제하면 서버는 `404`를 반환한다.
