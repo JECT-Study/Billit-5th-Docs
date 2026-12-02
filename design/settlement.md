@@ -17,6 +17,8 @@
 | --- | --- | --- | --- |
 | `settlement.trip_id` | `BIGINT` | NOT NULL, FK `trip.id` | 정산의 여행 |
 | `settlement.status` | `settlement_status` | NOT NULL | 정산 상태. `DRAFT`, `IN_PROGRESS`, `COMPLETED`, `CANCELED` 중 하나 |
+| `settlement.preparation_lock_owner_trip_member_id` | `BIGINT` | NULL, FK `trip_member.id` | 준비를 시작한 관리자. NULL이면 준비 잠금이 없음 |
+| `settlement.preparation_lock_token` | `UUID` | NULL | 준비 잠금 토큰. 준비를 시작할 때마다 새로 발급하며, NULL이면 준비 잠금이 없음 |
 | `settlement.preparation_lock_expires_at` | `TIMESTAMPTZ` | NULL | 준비 잠금 만료 시각. NULL이면 준비 잠금이 없음 |
 | `settlement.deleted_at` | `TIMESTAMPTZ` | NULL | 만료되거나 정상 이탈한 준비 정산의 논리 삭제 시각. NULL이면 삭제하지 않은 정산 |
 
@@ -327,7 +329,7 @@ RETURNING id;
 
 | 이름 | 타입 | 제약 | 뜻 |
 | --- | --- | --- | --- |
-| `settlement.settlement_method` | `settlement_method` | NOT NULL | 정산 방식. `SINGLE_CURRENCY`(원화 통합)와 `BY_CURRENCY`(통화별) |
+| `settlement.settlement_method` | `settlement_method` | NULL | 정산 방식. `SINGLE_CURRENCY`(원화 통합)와 `BY_CURRENCY`(통화별). NULL이면 준비 중이라 아직 고르지 않음 |
 | `settlement.settlement_currency` | `CHAR(3)` | NULL | 원화 통합의 정산 통화. NULL이면 통화별 정산 |
 | `settlement.created_at` | `TIMESTAMPTZ` | NULL | 정산 확정 시각. NULL이면 확정 전 |
 | `settlement_expense.settlement_id` | `BIGINT` | NOT NULL, FK `settlement.id` | 포함 지출을 연결한 정산 |
