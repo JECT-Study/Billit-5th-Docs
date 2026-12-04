@@ -2,7 +2,7 @@
 
 ## 개요
 
-이 설계서는 정산 준비 잠금, 지출 수정 잠금과의 경합, 잔액과 송금 관계 계산, 정산 발행과 수령 확인, 취소를 다룬다.
+이 설계서는 정산 준비 잠금, 지출 수정 잠금과의 경합, 잔액과 송금 관계 계산, 정산 발행, 수령 확인, 취소와 정산서 조회를 다룬다.
 지출 수정 잠금과 지출의 저장 구조는 [지출 설계서](expense.md)를 따른다.
 업무 규칙은 [정산 정책서](../policy/settlement.md)와 [탈퇴 후 공동 기록](../policy/user.md#공동-기록과-미완료-정산)을 따른다.
 
@@ -471,3 +471,197 @@ sequenceDiagram
 
 - 같은 정산에 수령 확인과 취소를 동시에 요청하면 서버는 둘 중 하나만 반영한다.
 - 취소한 정산의 지출을 다시 정산하면 서버는 새 정산 ID로 포함 지출 연결을 저장한다.
+
+## 정산서 조회
+
+서버는 개인 정산서를 저장하지 않고, 조회할 때마다 포함 지출과 송금 관계로 만든다([유저 설계서](user.md#처리-흐름)).
+이 절은 [SETTLE-08부터 SETTLE-12까지](../api-spec/settlement.md#정산서-조회-api)의 조회를 다루며, 취소한 정산의 발행 당시 값을 보존하는 구조는 다루지 않는다.
+조회 조건과 표시 기준은 [정산서 조회와 공유](../policy/settlement.md#정산서-조회와-공유)를 따른다.
+
+### 처리 흐름
+
+다음은 정산 목록과 정산서를 조회하는 호출 순서다.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant App as 앱
+    participant Server as 서버
+    participant DB as DB
+
+    App->>Server: 정산 목록 또는 정산서 조회 요청
+    Server->>DB: BEGIN READ ONLY, REPEATABLE READ
+    Server->>DB: 조회 권한과 발행 정산 확인
+    alt 조회할 수 있음
+        Server->>DB: 포함 지출, 부담액, 송금 관계와 참여자 조회
+        Server->>Server: 총액, 잔액과 내 송금 총액 계산
+        Server->>DB: COMMIT
+        Server-->>App: 200 조회 결과
+    else 조회할 수 없음
+        Server->>DB: ROLLBACK
+        Server-->>App: 오류 응답
+    end
+```
+
+다음 표는 조회 경로별 권한과 대상이다.
+
+| 경로 | 권한 | 대상 |
+| --- | --- | --- |
+| 여행 정산 목록과 상세 | 여행방에 접근하는 참여 중 회원 | 그 여행의 발행 정산 |
+| 참여자별 정산서 | 여행방에 접근하는 참여 중 회원 | 포함 지출의 결제자나 부담자인 참여자 |
+| 내 정산 목록과 상세 | 로그인한 회원 본인 | 본인이 포함 지출의 결제자나 부담자인 발행 정산 |
+
+- 발행 정산은 `deleted_at`이 NULL이고 `status`가 `DRAFT`가 아닌 정산이다.
+- 서버는 상태 필터를 `settlement.status`에 적용한다.
+- 내 정산 조회에서 서버는 `trip_member.status`와 여행방 접근 가능 여부를 조건으로 쓰지 않는다. 나간 회원과 접근이 차단된 여행의 참여자도 본인 정산서를 조회해야 하기 때문이다.
+- 서버는 잔액이 0이고 송금 관계가 없는 결제자와 부담자의 정산도 내 정산에 포함한다.
+
+다음 표는 응답 값을 만드는 기준이다.
+
+| 값 | 기준 |
+| --- | --- |
+| 포함 지출 건수 | 정산의 `settlement_expense` 행 수 |
+| 원화 통합의 총액 | 포함 지출의 `expense.krw_amount` 합계 |
+| 통화별 정산의 총액 | 포함 지출의 `expense.amount`를 결제 통화별로 합산한 값 |
+| 결제액과 부담액 | [정산 계산과 발행](#정산-계산과-발행)의 잔액 입력과 같은 컬럼의 합계 |
+| 송금 관계 | 저장한 `transfer` 행 |
+| 내 송금 총액 | 요청자가 송금인인 `transfer.amount`의 통화별 합계 |
+| 수령 확인 가능 여부 | 수령인의 `trip_member.status`가 `MEMBER`이면 가능 |
+| 정산 참여자 | 포함 지출의 결제자와 부담자 |
+
+- 서버는 잔액과 총액을 저장하지 않고 포함 지출의 저장값으로 계산한다.
+- `IN_PROGRESS`와 `COMPLETED` 정산은 지출 점유를 유지하므로, 계산에 쓰는 지출 값은 발행할 때와 같다.
+- 서버는 미리보기, 확정과 조회에 같은 잔액 계산 기준을 적용한다.
+- 서버는 송금 관계를 다시 계산하지 않는다.
+- 내 송금 총액에는 수령 확인이 끝난 송금도 넣는다.
+- 요청자가 보낼 송금이 없으면 서버는 내 송금 총액을 빈 목록으로 반환한다.
+- 일부 기록을 삭제한 정산이면 서버는 내 송금 총액을 NULL로 반환한다([공동 기록과 미완료 정산](../policy/user.md#공동-기록과-미완료-정산)).
+- 송금인과 수령인의 `trip_member.status`가 모두 `WITHDRAWN`이면 서버는 그 송금 관계를 응답에서 뺀다.
+- 탈퇴한 참여자의 표시 이름은 여행 상세와 같은 기준으로 만든다([SettlementParticipant](../api-spec/settlement.md#settlementparticipant)).
+
+### 쿼리
+
+서버는 여행방 접근 권한을 확인한 뒤 조회 트랜잭션에서 다음 쿼리로 여행의 발행 정산을 찾는다.
+`:status`가 NULL이면 상태 필터를 적용하지 않는다.
+`:offset`은 요청의 `page`에 `size`를 곱한 값이다.
+
+```sql
+-- 여행의 발행 정산
+SELECT id, trip_id, status, settlement_method, created_at
+FROM settlement
+WHERE trip_id = :trip_id
+  AND deleted_at IS NULL
+  AND status <> 'DRAFT'
+  AND (:status IS NULL OR status = :status)
+ORDER BY created_at DESC, id DESC
+LIMIT :size OFFSET :offset;
+```
+
+다음 쿼리는 요청자가 결제자나 부담자인 발행 정산을 찾으며, `:member_id`로 본인 확인을 함께 한다.
+상세 조회는 같은 조건에 정산 ID를 더하고 정렬과 페이지를 적용하지 않는다.
+
+```sql
+-- 내 발행 정산
+SELECT s.id, s.trip_id, s.status, s.settlement_method, s.created_at,
+       t.name, t.start_date, t.end_date,
+       tm.id AS trip_member_id
+FROM trip_member tm
+JOIN trip t ON t.id = tm.trip_id
+JOIN settlement s ON s.trip_id = tm.trip_id
+WHERE tm.member_id = :member_id
+  AND s.deleted_at IS NULL
+  AND s.status <> 'DRAFT'
+  AND (:status IS NULL OR s.status = :status)
+  AND EXISTS (
+      SELECT 1
+      FROM settlement_expense se
+      JOIN expense e ON e.id = se.expense_id
+      WHERE se.settlement_id = s.id
+        AND (
+            e.payer_trip_member_id = tm.id
+            OR EXISTS (
+                SELECT 1
+                FROM expense_share_amount sa
+                WHERE sa.expense_id = e.id
+                  AND sa.trip_member_id = tm.id
+            )
+        )
+  )
+ORDER BY s.created_at DESC, s.id DESC
+LIMIT :size OFFSET :offset;
+```
+
+구현에서는 우선 두 목록을 발행 뒤 바뀌지 않는 `created_at`으로 정렬해, 상태가 바뀌어도 항목의 순서를 유지한다.
+결제 상세도 우선 결제 날짜와 지출 ID 순서로 정렬한다.
+서버는 같은 조건의 건수를 조회 트랜잭션에서 세어 `page.totalElements`를 만든다.
+
+다음 쿼리는 목록에 담을 정산들의 지출 건수와 총액을 한 번에 구한다.
+
+```sql
+-- 정산별 지출 건수와 총액
+SELECT se.settlement_id, e.currency,
+       COUNT(*) AS expense_count,
+       SUM(e.amount) AS amount,
+       SUM(e.krw_amount) AS krw_amount
+FROM settlement_expense se
+JOIN expense e ON e.id = se.expense_id
+WHERE se.settlement_id IN (:settlement_ids)
+GROUP BY se.settlement_id, e.currency;
+```
+
+다음 쿼리는 목록에 담을 정산들의 내 송금 총액을 구한다.
+`:my_trip_member_ids`에는 서버가 확인한 요청자의 참여자 ID를 바인딩한다.
+
+```sql
+-- 정산별 내 송금 총액
+SELECT settlement_id, currency, SUM(amount) AS amount
+FROM transfer
+WHERE settlement_id IN (:settlement_ids)
+  AND sender_trip_member_id IN (:my_trip_member_ids)
+GROUP BY settlement_id, currency;
+```
+
+다음 쿼리는 권한을 확인한 정산서의 결제 상세를 구하며, 서버는 같은 결과로 참여자의 결제액과 부담액을 합산한다.
+
+```sql
+-- 정산서의 결제 상세
+SELECT e.id, e.name, e.paid_date, e.payment_method, e.currency, e.exchange_rate,
+       e.amount, e.krw_amount, e.payer_trip_member_id,
+       COALESCE(sa.amount, 0) AS share_amount,
+       COALESCE(sa.krw_amount, 0) AS krw_share_amount
+FROM settlement_expense se
+JOIN expense e ON e.id = se.expense_id
+LEFT JOIN expense_share_amount sa
+       ON sa.expense_id = e.id
+      AND sa.trip_member_id = :trip_member_id
+WHERE se.settlement_id = :settlement_id
+ORDER BY e.paid_date, e.id;
+```
+
+### 트랜잭션과 동시성
+
+- 서버는 한 조회의 쿼리를 `REPEATABLE READ` 읽기 전용 트랜잭션에서 실행한다. 조회 중에 정산 취소와 지출 수정이 커밋되어도 한 시점의 값으로 응답하기 위해서다.
+- 서버는 조회에서 정산과 지출의 행 잠금을 얻지 않는다.
+- 서버는 조회로 정산 상태와 수령 확인 시각을 바꾸지 않는다.
+
+### 실패 처리
+
+- 여행방에 접근할 수 없는 회원이 여행 경로를 조회하면 서버는 `403`으로 거절한다.
+- 요청한 정산이 경로의 여행에 속한 발행 정산이 아니면 서버는 `404`로 응답한다.
+- 요청한 참여자가 포함 지출의 결제자나 부담자가 아니면 서버는 `404`로 응답한다.
+- 본인이 포함되지 않은 정산을 내 정산 상세로 요청하면 서버는 `404`로 응답한다.
+
+### 검증
+
+- 여행 관리자가 내 정산 목록을 조회하면 서버는 관리자가 결제자나 부담자인 정산만 반환한다.
+- 잔액이 0인 부담자가 내 정산 목록을 조회하면 서버는 그 정산을 반환한다.
+- 나간 회원이 내 정산 목록을 조회하면 서버는 나가기 전과 후에 발행한 본인 포함 정산을 반환한다.
+- 상태 필터 없이 목록을 조회하면 서버는 `DRAFT` 정산을 반환하지 않는다.
+- 요청자의 송금을 모두 수령 확인한 `IN_PROGRESS` 정산을 `COMPLETED` 필터로 조회하면 서버는 그 정산을 반환하지 않는다.
+- 요청자의 송금 일부를 수령 확인해도 서버는 같은 내 송금 총액을 반환한다.
+- 확정한 정산의 정산서를 조회하면 서버는 확정 때의 미리보기와 같은 잔액을 반환한다.
+- 비로그인 참여자의 정산서를 조회하면 서버는 그 참여자의 잔액, 송금 관계와 결제 상세를 반환한다.
+- 목록을 조회하면 서버는 발행 시각이 늦은 정산부터 반환하고, 발행 시각이 같으면 정산 ID가 큰 정산부터 반환한다.
+- 결제 상세를 조회하면 서버는 지출을 결제 날짜 오름차순과 저장 환율로 반환하고, 결제 날짜가 같으면 지출 ID 오름차순으로 반환한다.
+- 수령인이 나갔거나 탈퇴한 송금 관계를 조회하면 서버는 수령 확인 불가로 반환하고 기존 수령 확인 시각을 유지한다.
+- 송금인과 수령인이 모두 탈퇴한 송금 관계가 있으면 서버는 그 관계를 응답에서 뺀다.
