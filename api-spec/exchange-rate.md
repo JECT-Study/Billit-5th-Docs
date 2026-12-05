@@ -117,11 +117,11 @@ HTTP `200 OK`를 반환한다.
 
 서버는 현재 로그인한 회원이 등록한 기록만 반환한다.
 회원은 다른 회원의 환율을 조회할 수 없다.
-서버는 등록 시각이 늦은 기록부터 반환한다. 등록 시각이 같으면 기록 ID가 큰 기록부터 반환한다.
+서버는 환전 날짜가 늦은 기록부터 반환한다. 환전 날짜가 같으면 등록 시각이 늦은 기록부터, 등록 시각도 같으면 기록 ID가 큰 기록부터 반환한다.
 조건에 맞는 기록이 없으면 서버는 빈 배열을 반환한다.
 앱은 본인 현금이나 트래블 카드 지출의 기본 환율을 [지출 환율](../policy/exchange-rate.md#지출-환율)에 따라 정한다.
 앱은 결제 통화와 결제 날짜를 `currency`와 `exchangeDate`로 지정해 조회한 첫 기록이 있으면 그 기록의 환율을 쓴다.
-그 기록이 없으면 앱은 `currency`만 지정해 조회한 첫 기록의 환율을 쓴다. 근거: [Issue #76](https://github.com/JECT-Study/Billit-5th-Docs/issues/76), [Issue #156 논의 결과](https://github.com/JECT-Study/Billit-5th-Docs/issues/156)
+그 기록이 없으면 앱은 `currency`만 지정해 조회한 모든 페이지의 기록 중 `createdAt`이 가장 늦은 기록의 환율을 쓴다. `createdAt`이 같으면 기록 ID가 큰 기록을 고른다. 근거: [Issue #76](https://github.com/JECT-Study/Billit-5th-Docs/issues/76), [Issue #156 논의 결과](https://github.com/JECT-Study/Billit-5th-Docs/issues/156)
 
 ### FX-02 개인 환율 등록
 
