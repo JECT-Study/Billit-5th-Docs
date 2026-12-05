@@ -157,9 +157,9 @@ sequenceDiagram
 
 `:requester_trip_member_id`는 인증된 요청자의 여행 참여 정보에서 구한다.
 `:payment_currency`는 회원이 지출에 선택한 결제 통화이고, `:paid_date`는 지출의 결제일이다.
-쿼리는 등록 시각인 `created_at`을 정렬 기준으로 쓰고, 같으면 `id`로 정렬한다.
-`exchange_date`는 `:paid_date`와 같은 기록을 앞에 두는 데만 쓰고, 그 밖의 순서에는 영향을 주지 않는다.
-[FX-01 내 환율 목록](../api-spec/exchange-rate.md#fx-01-내-환율-목록)은 `created_at`과 `id`로만 정렬해 기록을 페이지 단위로 반환하고, `exchangeDate`를 받으면 `exchange_date`가 같은 기록만 반환한다.
+기본 환율을 고르는 쿼리는 등록 시각인 `created_at`을 정렬 기준으로 쓰고, 같으면 `id`로 정렬한다.
+이 쿼리에서 `exchange_date`는 `:paid_date`와 같은 기록을 앞에 두는 데만 쓰고, 그 밖의 순서에는 영향을 주지 않는다.
+[FX-01 내 환율 목록](../api-spec/exchange-rate.md#fx-01-내-환율-목록)은 `exchange_date`, `created_at`, `id`의 역순으로 정렬해 기록을 페이지 단위로 반환하고, `exchangeDate`를 받으면 `exchange_date`가 같은 기록만 반환한다.
 [FX-01 내 환율 목록](../api-spec/exchange-rate.md#fx-01-내-환율-목록)의 처리 규칙에 따라 앱이 고르는 기록은 다음 쿼리의 결과와 같다. 근거: [Issue #156 논의 결과](https://github.com/JECT-Study/Billit-5th-Docs/issues/156)
 
 다음 쿼리는 요청자가 같은 여행에서 결제 통화로 등록한 개인 저장 환율 중 기본 환율이 되는 기록 하나를 조회한다.
@@ -379,6 +379,7 @@ WHERE provider = :provider
 - `exchange_date`가 `paid_date`와 같은 기록이 있으면 조회 쿼리는 다른 `exchange_date`의 기록이 더 늦게 등록됐어도 같은 날짜 기록 중 `created_at`이 가장 늦은 기록을 반환한다.
 - `exchange_date`가 같은 기록이 `exchange_method`만 다르면 조회 쿼리는 `exchange_method`와 관계없이 `created_at`이 가장 늦은 기록을 반환한다.
 - FX-01을 `exchangeDate`로 조회하면 서버는 `exchange_date`가 같은 기록만 반환하고, 같은 기록이 없으면 빈 배열을 반환한다.
+- FX-01은 늦게 등록한 기록이라도 `exchange_date`가 이르면 뒤에 반환한다.
 - FX-01의 `exchangeDate`가 빈 값이면 서버는 생략한 것으로 보고 모든 환전 날짜의 기록을 반환한다.
 - 기본 환율이 되는 기록을 삭제하면 조회 쿼리는 남은 기록 중 같은 결제일의 기록에서, 같은 결제일의 기록이 없으면 전체 기록에서 `created_at`이 가장 늦은 기록을 반환한다.
 - `exchange_date`가 `paid_date`와 같은 기록끼리, 또는 그런 기록이 없을 때의 기록끼리 `created_at`이 같으면 조회 쿼리는 `id`가 큰 기록을 반환한다.
