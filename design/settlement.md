@@ -205,7 +205,7 @@ RETURNING id, preparation_lock_expires_at;
 
 ## 만료된 정산 준비 정리
 
-지출 획득이 만료된 준비 정산의 점유 때문에 실패하면 서버는 그 정산의 행을 잠근다.
+지출 획득이나 지출 삭제가 만료된 준비 정산의 점유 때문에 실패하면 서버는 그 정산의 행을 잠근다.
 서버는 지출 점유 해제와 정산 논리 삭제를 원래 요청과 같은 트랜잭션에서 실행한다.
 서버는 요청이 들어올 때만 정리하고 주기적으로 정리하는 스케줄러는 두지 않는다. 근거: [Issue #119 논의 결과](https://github.com/JECT-Study/Billit-5th-Docs/issues/119)
 
@@ -235,6 +235,7 @@ sequenceDiagram
 
 - 서버는 `settlement_id`가 남았다는 이유만으로 지출을 계속 차단하지 않고, 가리키는 정산이 만료된 준비 정산인지 확인한다.
 - 서버는 정산 행을 잠근 뒤에 현재 시각을 다시 확인한다.
+- 지출 삭제는 만료된 준비를 정리한 뒤 같은 삭제 조건으로 한 번만 다시 시도한다. 근거: [Issue #146 논의 결과](https://github.com/JECT-Study/Billit-5th-Docs/issues/146)
 - 수정 잠금 획득은 정리 결과와 관계없이 한 번 더 시도한다. 같은 준비에 묶인 다른 지출의 요청이 먼저 정리했을 수 있기 때문이다.
 - 정산 준비 시작은 점유하기 전에 그 여행의 만료된 준비를 먼저 정리하고 같은 트랜잭션에서 이어간다. 시작이 실패하면 정리도 롤백되며, 다음 요청이 다시 정리한다. 근거: [JECT-Study/Billit-5th-Server#139](https://github.com/JECT-Study/Billit-5th-Server/pull/139)
 - 정리 대상은 삭제되지 않았고 `status = DRAFT`이며 `preparation_lock_expires_at`이 현재 시각 이하인 정산이다.
