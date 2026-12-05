@@ -486,6 +486,7 @@ HTTP `200 OK`를 반환한다.
 #### 설명
 
 확인한 정산 결과를 확정하고 참여자별 정산서를 발행한다.
+앱은 준비 잠금 토큰을 보내며 별도 저장 고유키(`Idempotency-Key`)는 보내지 않는다. 근거: [Issue #118 논의 결과](https://github.com/JECT-Study/Billit-5th-Docs/issues/118)
 
 #### 요청
 
