@@ -57,6 +57,8 @@ sequenceDiagram
 
 - 인원이 바뀌는 요청은 여행 참여, 여행 나가기, 비로그인 참여자 등록과 삭제, 총인원 변경이다.
 - 로그인 참여자가 참여하거나 관리자가 비로그인 참여자를 등록하면 서버는 `trip_member` 행을 만든다.
+- 등록 인원은 참여자 행을 직접 센다.
+- 조회 병목이 측정되고 인덱스 조정으로 해결되지 않을 때만 별도 인원 컬럼을 검토한다. 근거: [Issue #115 논의 결과](https://github.com/JECT-Study/Billit-5th-Docs/issues/115)
 - 서버는 빈자리 행을 미리 만들지 않는다. 빈자리 수는 `trip.member_capacity`에서 등록된 참여자 수를 뺀 값이다([총인원과 빈자리](../policy/trip.md#총인원과-빈자리)).
 - 총인원을 바꾸면 서버는 `trip_member` 행을 만들거나 지우지 않는다.
 - 빈자리가 남아 여행 확정 조건을 충족하지 못하면 서버는 여행을 바꾸지 않고 `200 OK`와 `UNCONFIRMED`를 반환한다([TRIP-11 여행 확정](../api-spec/trip.md#trip-11-여행-확정)).
@@ -88,6 +90,7 @@ sequenceDiagram
 - 여행 확정이나 인원이 바뀌는 요청이 오면 서버는 같은 트랜잭션에서 `trip` 행을 `SELECT ... FOR UPDATE`로 먼저 잠근다. 근거: [Issue #25](https://github.com/JECT-Study/Billit-5th-Docs/issues/25)
 - 서버는 `trip` 행을 잠근 뒤에 확정 상태와 등록된 참여자 수를 확인한다.
 - 서버는 `trip` 행 잠금을 기다리는 시간에 `lock_timeout` 상한을 둔다.
+- 개발 환경에서 여행 확정의 잠금 대기 상한 2초를 시험하고 정상 요청이 중단되는지 확인한 뒤 운영 상한을 정한다. 근거: [Issue #111 논의 결과](https://github.com/JECT-Study/Billit-5th-Docs/issues/111)
 - 같은 여행방 닉네임의 저장 요청이 동시에 오면 서버는 `UNIQUE (trip_id, trip_nickname)` 제약으로 한 건만 저장한다.
 
 ### 실패 처리
