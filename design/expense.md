@@ -16,7 +16,7 @@
 | --- | --- | --- | --- |
 | `expense.trip_id` | `BIGINT` | NOT NULL, FK `trip.id` | 지출이 속한 여행 |
 | `expense.name` | `VARCHAR(50)` | NOT NULL | 지출명 |
-| `expense.split_type` | `split_type` | NOT NULL | 분배 방식. `EQUAL`(전체 1/N)과 `ITEM`(품목별) |
+| `expense.split_type` | `split_type` | NOT NULL | 분배 방식. `EQUAL`(전체 1/N)과 `ITEM`(품목별 분배) |
 | `expense.original_amount` | `BIGINT` | NOT NULL | 할인 전 총액 |
 | `expense.discount_amount` | `BIGINT` | NOT NULL | 전체 할인액 |
 | `expense.amount` | `BIGINT` | NOT NULL | 최종 결제액 |
@@ -99,7 +99,7 @@ sequenceDiagram
 
 서버는 부담액을 계산할 때 이 순서를 따른다.
 
-1. 금액과 환율의 범위, 부담 참여자를 검증한다.
+1. 금액과 환율의 범위, 부담자를 검증한다.
 2. 금액을 결제 통화의 최소 단위 정수로 바꾼다.
 3. 요청의 `amount`를 최종 결제액으로 하고, 최종 결제액에 할인액을 더해 할인 전 총액을 구한다.
 4. 상품 할인이 품목 금액보다 크지 않은지, 할인 전 총액의 자릿수, 품목별 지출의 품목 금액 합계를 이 순서로 검증한다.
@@ -174,7 +174,7 @@ sequenceDiagram
 - `MANUAL` 지출이나 원화 지출을 저장하면 서버는 `exchange_rate_provider`와 `exchange_rate_base_date`를 NULL로 저장한다.
 - `MANUAL` 지출에 `exchangeRateProvider`를 보내면 서버는 지출을 저장하지 않고 `400`을 반환한다.
 - 지출을 저장하는 동안 서버는 고시 기관 API를 호출하지 않고 `reference_exchange_rate`를 조회하지 않는다.
-- 지출을 저장한 뒤 개인 환율을 등록하거나 삭제해도 서버는 저장한 지출의 `exchange_rate`와 부담액을 바꾸지 않는다.
+- 지출을 저장한 뒤 개인 환율 기록을 등록하거나 삭제해도 서버는 저장한 지출의 `exchange_rate`와 부담액을 바꾸지 않는다.
 
 ## 지출 생성 멱등성
 
@@ -495,7 +495,7 @@ sequenceDiagram
 
 - 서버는 `:now`를 앱의 입력이 아니라 서버 시각으로 구한다.
 - 서버는 삭제한 지출의 품목, 품목별 부담자 연결, 최종 부담액과 생성 고유키를 지우지 않는다.
-- 서버는 여행과 참여자의 누적 부담액을 합산할 때 삭제한 지출의 `expense_share_amount` 행을 더하지 않는다.
+- 서버는 여행 목록과 상세에서 참여자의 누적액을 합산할 때 삭제한 지출의 `expense_share_amount` 행을 더하지 않는다.
 - 삭제한 지출의 생성 고유키로 지출 생성을 다시 요청하면 서버는 [지출 생성 멱등성](#지출-생성-멱등성)의 실패 처리에 따라 거절한다.
 
 ### 쿼리
