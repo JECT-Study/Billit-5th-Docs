@@ -330,7 +330,7 @@ RETURNING id;
 | 이름 | 타입 | 제약 | 뜻 |
 | --- | --- | --- | --- |
 | `settlement.settlement_method` | `settlement_method` | NULL | 정산 방식. `SINGLE_CURRENCY`(원화 통합)와 `BY_CURRENCY`(통화별). NULL이면 준비 중이라 아직 고르지 않음 |
-| `settlement.settlement_currency` | `CHAR(3)` | NULL | 원화 통합의 정산 통화. NULL이면 통화별 정산 |
+| `settlement.settlement_currency` | `CHAR(3)` | NULL | 원화 통합의 정산 통화. NULL이면 통화별 정산이거나 아직 방식을 고르지 않음 |
 | `settlement.created_at` | `TIMESTAMPTZ` | NULL | 정산 확정 시각. NULL이면 확정 전 |
 | `settlement_expense.settlement_id` | `BIGINT` | NOT NULL, FK `settlement.id` | 포함 지출을 연결한 정산 |
 | `settlement_expense.trip_id` | `BIGINT` | NOT NULL, FK `trip.id` | 정산의 여행 |
@@ -372,13 +372,21 @@ sequenceDiagram
     participant DB as DB
 
     App->>Server: POST /api/v1/trips/{tripId}/settlements/{settlementId}/previews
+    Server->>DB: BEGIN
+    Server->>Server: 관리자 권한 검증
+    Server->>DB: 정산 행 SELECT FOR UPDATE
+    Server->>Server: 상태, 준비 소유권, 토큰과 만료 검증
     Server->>DB: 점유한 지출과 부담액 조회
     Server->>Server: 잔액과 송금 관계 계산
+    Server->>DB: 정산 방식과 정산 통화 저장
+    Server->>DB: COMMIT
     Server-->>App: 200 미리보기 결과
     App->>Server: POST /api/v1/trips/{tripId}/settlements/{settlementId}/confirm
     Server->>DB: BEGIN
     Server->>DB: 정산 행 SELECT FOR UPDATE
-    Server->>Server: 상태, 권한, 토큰, 만료와 미리보기 일치 검증
+    Server->>Server: 상태, 권한, 토큰, 만료, 정산 방식 일치와 지출 점유 검증
+    Server->>DB: 점유한 지출과 부담액 조회
+    Server->>Server: 잔액과 송금 관계 다시 계산
     Server->>DB: settlement_expense와 transfer 저장
     Server->>DB: IN_PROGRESS 또는 COMPLETED 전환과 created_at 기록
     Server->>DB: COMMIT
@@ -387,11 +395,19 @@ sequenceDiagram
 
 - 원화 통합이면 서버는 각 지출의 원화 결제액과 원화 부담액으로 잔액을 계산한다.
 - 통화별이면 서버는 결제 통화별로 잔액을 계산하고, 서로 다른 통화를 직접 상계하지 않는다.
-- 계산 알고리즘이 배열 인덱스로 송금인과 수령인을 반환하면 서버는 저장하기 전에 `trip_member.id`로 바꾼다.
+- 서버는 잔액이 0이 아닌 참여자를 `trip_member.id` 오름차순으로 정렬한다.
+- 서버는 비트마스크 DP(Dynamic Programming)로 잔액 합이 0인 겹치지 않는 그룹을 가장 많이 만든다.
+- 그룹 수가 같은 나누기가 여럿이면 서버는 각 그룹과 그룹 순서를 `trip_member.id` 오름차순으로 정렬해 숫자 사전순으로 앞서는 나누기를 고른다.
+- 송금 횟수는 잔액이 0이 아닌 참여자 수에서 그룹 수를 뺀 값이다.
+- 서버는 그룹마다 송금인은 보낼 금액이 큰 순, 수령인은 받을 금액이 큰 순으로 한 번 정렬한다.
+- 보낼 금액이나 받을 금액이 같으면 서버는 `trip_member.id`가 작은 참여자를 앞에 둔다.
+- 서버는 앞에서부터 둘의 남은 금액 중 작은 금액을 보내고, 남은 금액이 0이 된 사람만 다음 사람으로 넘긴다.
+- 서버는 남은 금액으로 다시 정렬하지 않는다.
 - 같은 입력이면 서버는 같은 송금 결과를 계산한다.
-- 서버는 미리보기 결과, 대상 지출과 정산 방식을 발행 전 결과로 보존한다.
-- 서버는 미리보기와 확정에 같은 지출 입력, 환율, 정렬과 자투리 기준을 적용한다.
-- 확정할 때 서버는 사용자가 확인한 미리보기와 현재 준비의 대상 지출, 정산 방식과 결과가 같은지 검증한다.
+- 서버는 미리보기할 때 정산 방식과 정산 통화만 저장하고 계산 결과는 저장하지 않는다. 점유한 지출은 수정하거나 삭제할 수 없어 확정할 때 다시 계산해도 결과가 같다.
+- 다른 방식으로 다시 미리보기를 요청하면 서버는 저장한 정산 방식과 정산 통화를 새 방식에 맞게 바꾼다.
+- 서버는 미리보기와 확정에 같은 지출 입력, 저장된 금액과 정렬 기준을 적용한다.
+- 확정할 때 서버는 요청한 정산 방식이 저장한 방식과 같은지 검증한다.
 - 저장할 송금 관계가 0건이면 서버는 `IN_PROGRESS`를 거치지 않고 `COMPLETED`로 전환한다. 근거: [Issue #101](https://github.com/JECT-Study/Billit-5th-Docs/issues/101)
 - 확정하면 서버는 준비 만료 시각을 비운다.
 - 확정해도 서버는 지출의 `settlement_id`를 유지한다.
@@ -404,7 +420,7 @@ sequenceDiagram
    결과: `status = DRAFT`, `created_at`은 NULL이다. 두 지출에 `settlement_id = 900`을 기록한다.
 
 2. 14:02에 미리보기를 확인한다.
-   결과: 잔액은 민지 +50,000원, 지훈 -10,000원, 서연 -40,000원이다. 송금 관계는 지훈이 민지에게 10,000원, 서연이 민지에게 40,000원이다.
+   결과: 잔액은 민지 +50,000원, 지훈 -10,000원, 서연 -40,000원이다. 송금 관계는 서연이 민지에게 40,000원, 지훈이 민지에게 10,000원이다.
 
 3. 14:03에 정산을 확정한다.
    결과: `status = IN_PROGRESS`, `created_at`은 14:03이다. 포함 지출 연결과 송금 관계 두 건을 저장하고 지출 점유를 유지한다.
@@ -412,18 +428,23 @@ sequenceDiagram
 
 ### 트랜잭션과 동시성
 
-- 서버는 확정 트랜잭션에서 정산 행을 잠근 뒤 `deleted_at IS NULL`, `DRAFT`, 요청자 권한, 준비 소유권, 토큰, 만료와 대상 지출의 점유 상태를 다시 검증한다.
+- 서버는 미리보기 트랜잭션에서 요청자 권한을 확인한 뒤 정산 행을 잠근다.
+- 행을 잠근 뒤 서버는 `deleted_at IS NULL`, `DRAFT`, 준비 소유권, 토큰과 만료를 검증한다.
+- 검증을 통과하면 서버는 정산 방식과 정산 통화를 저장하고 커밋한 뒤 미리보기 결과를 반환한다.
+- 서버는 확정 트랜잭션에서 정산 행을 잠근 뒤 `deleted_at IS NULL`, `DRAFT`, 권한, 준비 소유권, 토큰, 만료, 정산 방식 일치와 지출 점유를 다시 검증한다.
 - 서버는 포함 지출 연결, 송금 관계 저장과 상태 전환을 한 트랜잭션에서 실행한다.
 - 서버는 커밋한 뒤 저장한 결과로 정산서를 제공한다.
 
 ### 실패 처리
 
-- 미리보기와 현재 준비의 결과가 다르면 서버는 확정을 거절한다.
+- 미리보기를 하지 않았거나 요청한 정산 방식이 저장한 방식과 다르면 서버는 확정을 거절한다.
 - 확정 중 저장이 하나라도 실패하면 서버는 확정 트랜잭션 전체를 롤백한다.
 
 ### 검증
 
 - 같은 입력으로 미리보기와 확정을 하면 서버는 같은 송금 관계를 저장한다.
+- 지출과 참여자의 입력 순서가 달라도 서버는 같은 송금 관계를 계산한다.
+- 서버가 계산한 송금 횟수는 가능한 가장 적은 횟수다.
 - 확정 중 송금 관계 저장이 실패하면 서버는 포함 지출 연결과 상태 전환도 롤백한다.
 - 같은 정산의 확정을 두 번 요청하면 서버는 송금 관계를 한 번만 저장한다.
 - 정산을 확정하면 서버는 `created_at`에 확정 시각을 기록한다.
