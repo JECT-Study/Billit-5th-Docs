@@ -1065,11 +1065,12 @@ HTTP `200 OK`를 반환한다.
 | 401 | `COMMON_UNAUTHORIZED` | Access Token이 없거나 만료되었거나 올바르지 않음 |
 | 403 | `COMMON_FORBIDDEN` | 로그인했지만 요청 대상에 대한 조회 또는 변경 권한이 없음 |
 | 404 | `COMMON_NOT_FOUND` | 경로에 지정한 ID에 해당하는 대상을 찾을 수 없음 |
+| 503 | `COMMON_SERVICE_UNAVAILABLE` | 여행을 잠그려고 기다린 시간이 상한을 넘음 |
 
 #### 처리 규칙
 
 업무 규칙은 [확정 조건 정책](../policy/trip.md#확정-조건)을 따른다.
-여행 확정의 잠금 대기가 상한을 넘으면 서버는 HTTP 503을 반환하고 자동 재시도하지 않는다. 근거: [Issue #111 논의 결과](https://github.com/JECT-Study/Billit-5th-Docs/issues/111)
+여행 확정의 잠금 대기가 상한을 넘으면 서버는 `503 COMMON_SERVICE_UNAVAILABLE`을 반환하고 자동 재시도하지 않는다. 근거: [Issue #111 논의 결과](https://github.com/JECT-Study/Billit-5th-Docs/issues/111)
 앱은 사용자가 잠시 뒤 다시 요청할 수 있게 한다.
 빈자리가 0개일 때만 서버는 여행을 확정한다.
 빈자리가 남아 있으면 서버는 여행을 바꾸지 않고 확정 전 상태를 반환한다.
@@ -1092,7 +1093,7 @@ HTTP `200 OK`를 반환한다.
 | 나가기나 비로그인 참여자 삭제처럼 빈자리를 만드는 요청 | 여행 확정 | 여행을 확정하지 않고 `200 OK`와 `UNCONFIRMED`를 반환 |
 
 서버는 여행을 잠그려고 기다리는 시간에 상한을 둔다.
-상한을 넘으면 서버는 다시 시도하지 않고 공통 오류 코드로 오류를 반환해 앱이 다시 요청하게 한다.
+상한을 넘으면 서버는 다시 시도하지 않고 `503 COMMON_SERVICE_UNAVAILABLE`을 반환해 앱이 다시 요청하게 한다.
 잠금 방식은 [여행 설계](../design/trip.md#여행과-참여자)를 따른다.
 
 ### TRIP-12 여행 나가기 전 건수 조회
