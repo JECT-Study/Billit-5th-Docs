@@ -43,7 +43,7 @@ sequenceDiagram
 
     App->>Server: 여행 확정 또는 인원 변경 요청
     Server->>DB: BEGIN
-    Server->>DB: trip 행 SELECT FOR UPDATE
+    Server->>DB: trip 행 SELECT FOR NO KEY UPDATE
     Server->>DB: 확정 상태와 등록된 참여자 수 조회
     alt 변경 조건 충족
         Server->>DB: trip 또는 trip_member 변경
@@ -87,7 +87,7 @@ sequenceDiagram
 
 ### 트랜잭션과 동시성
 
-- 여행 확정이나 인원이 바뀌는 요청이 오면 서버는 같은 트랜잭션에서 `trip` 행을 `SELECT ... FOR UPDATE`로 먼저 잠근다. 근거: [Issue #25](https://github.com/JECT-Study/Billit-5th-Docs/issues/25)
+- 여행 확정이나 인원이 바뀌는 요청이 오면 서버는 같은 트랜잭션에서 `trip` 행을 `SELECT ... FOR NO KEY UPDATE`로 먼저 잠근다. 근거: [Issue #25](https://github.com/JECT-Study/Billit-5th-Docs/issues/25)
 - 서버는 `trip` 행을 잠근 뒤에 확정 상태와 등록된 참여자 수를 확인한다.
 - 서버는 `trip` 행 잠금을 기다리는 시간에 `lock_timeout` 상한을 둔다.
 - 개발 환경에서 여행 확정의 잠금 대기 상한 2초를 시험하고 정상 요청이 중단되는지 확인한 뒤 운영 상한을 정한다. 근거: [Issue #111 논의 결과](https://github.com/JECT-Study/Billit-5th-Docs/issues/111)
