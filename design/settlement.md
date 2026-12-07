@@ -362,7 +362,7 @@ RETURNING id;
 0: 송금 관계를 만들지 않음
 ```
 
-다음은 미리보기부터 정산 확정까지의 호출 순서다.
+다음은 미리보기의 호출 순서다.
 
 ```mermaid
 sequenceDiagram
@@ -381,16 +381,28 @@ sequenceDiagram
     Server->>DB: 정산 방식과 정산 통화 저장
     Server->>DB: COMMIT
     Server-->>App: 200 미리보기 결과
+```
+
+다음은 정산 확정의 호출 순서다.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant App as 앱
+    participant Server as 서버
+    participant DB as DB
+
     App->>Server: POST /api/v1/trips/{tripId}/settlements/{settlementId}/confirm
     Server->>DB: BEGIN
+    Server->>Server: 관리자 권한 검증
     Server->>DB: 정산 행 SELECT FOR UPDATE
-    Server->>Server: 상태, 권한, 토큰, 만료, 정산 방식 일치와 지출 점유 검증
+    Server->>Server: 상태, 준비 소유권, 토큰, 만료와 정산 방식 일치 검증
     Server->>DB: 점유한 지출과 부담액 조회
     Server->>Server: 잔액과 송금 관계 다시 계산
     Server->>DB: settlement_expense와 transfer 저장
     Server->>DB: IN_PROGRESS 또는 COMPLETED 전환과 created_at 기록
     Server->>DB: COMMIT
-    Server-->>App: 정산서 결과
+    Server-->>App: 200 정산서 결과
 ```
 
 - 원화 통합이면 서버는 각 지출의 원화 결제액과 원화 부담액으로 잔액을 계산한다.
@@ -431,7 +443,9 @@ sequenceDiagram
 - 서버는 미리보기 트랜잭션에서 요청자 권한을 확인한 뒤 정산 행을 잠근다.
 - 행을 잠근 뒤 서버는 `deleted_at IS NULL`, `DRAFT`, 준비 소유권, 토큰과 만료를 검증한다.
 - 검증을 통과하면 서버는 정산 방식과 정산 통화를 저장하고 커밋한 뒤 미리보기 결과를 반환한다.
-- 서버는 확정 트랜잭션에서 정산 행을 잠근 뒤 `deleted_at IS NULL`, `DRAFT`, 권한, 준비 소유권, 토큰, 만료, 정산 방식 일치와 지출 점유를 다시 검증한다.
+- 서버는 확정 트랜잭션에서 요청자 권한을 확인한 뒤 정산 행을 잠근다.
+- 행을 잠근 뒤 서버는 `deleted_at IS NULL`, `DRAFT`, 준비 소유권, 토큰, 만료와 정산 방식 일치를 확인한다.
+- 확인을 통과하면 서버는 정산 행을 잠근 시점에 이 정산이 점유한 지출로 다시 계산한다.
 - 서버는 포함 지출 연결, 송금 관계 저장과 상태 전환을 한 트랜잭션에서 실행한다.
 - 서버는 커밋한 뒤 저장한 결과로 정산서를 제공한다.
 
