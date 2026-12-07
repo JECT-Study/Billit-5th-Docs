@@ -15,19 +15,19 @@
 | --- | --- | --- | --- |
 | `trip.country_code` | `VARCHAR(3)` | NOT NULL | 대표 국가 코드. 기타 국가이면 `ETC` |
 | `trip.custom_country_name` | `VARCHAR(10)` | NULL | 직접 입력한 기타 국가명. NULL이면 `country_code`가 `ETC`가 아님 |
-| `trip.member_capacity` | `INTEGER` | NOT NULL | 생성자를 포함한 총인원 |
+| `trip.member_capacity` | `INTEGER` | NOT NULL | 관리자를 포함한 총인원 |
 | `trip.status` | `trip_status` | NOT NULL | 여행 확정 상태. `UNCONFIRMED`(확정 전)와 `CONFIRMED`(확정 후) |
 | `trip.confirmed_at` | `TIMESTAMPTZ` | NULL | 여행 확정 시각. NULL이면 확정 전 |
 | `trip_member.member_id` | `BIGINT` | NULL, FK `member.id` | 로그인 참여자의 회원. NULL이면 비로그인 참여자 |
-| `trip_member.trip_nickname` | `VARCHAR(10)` | NULL | 로그인 참여자와 비로그인 참여자의 여행방 닉네임. NULL이면 탈퇴한 회원 |
-| `trip_member.role` | `trip_member_role` | NOT NULL | 여행별 역할. `ADMIN`(여행 생성자이자 관리자)과 `MEMBER` |
+| `trip_member.trip_nickname` | `VARCHAR(10)` | NULL | 로그인 참여자와 비로그인 참여자의 여행방 닉네임. NULL이면 탈퇴 회원 |
+| `trip_member.role` | `trip_member_role` | NOT NULL | 여행별 역할. `ADMIN`(관리자)과 `MEMBER` |
 | `trip_member.status` | `trip_member_status` | NOT NULL | 참여자 상태. `MEMBER`(로그인 참여자), `GUEST`(비로그인 참여자), `LEFT`(나간 회원), `WITHDRAWN`(탈퇴 회원) |
 | `trip_member.left_at` | `TIMESTAMPTZ` | NULL | 여행을 나간 시각. NULL이면 나간 적이 없음 |
 
 - `trip`에는 `CHECK ((country_code = 'ETC') = (custom_country_name IS NOT NULL))` 제약을 둔다.
 - `trip_member`에는 `UNIQUE (trip_id, trip_nickname)` 제약과 `UNIQUE (trip_id, member_id)` 제약을 둔다.
-- `trip`에는 생성자 컬럼을 두지 않는다.
-- 서버는 `role = ADMIN`인 `trip_member` 행으로 여행 생성자이자 관리자를 판단한다. 근거: [Issue #27](https://github.com/JECT-Study/Billit-5th-Docs/issues/27)
+- `trip`에는 관리자를 가리키는 컬럼을 두지 않는다.
+- 서버는 `role = ADMIN`인 `trip_member` 행으로 관리자를 판단한다. 근거: [Issue #27](https://github.com/JECT-Study/Billit-5th-Docs/issues/27)
 - 다른 업무 영역은 참여자를 `member.id`가 아닌 `trip_member.id`로 참조한다.
 
 ### 처리 흐름
@@ -131,7 +131,7 @@ sequenceDiagram
     Server->>Server: 인증과 본문 검증
     Server->>DB: 고유키로 여행 조회
     alt 기존 여행 없음
-        Server->>DB: 여행, 생성자 참여 정보와 고유키 저장
+        Server->>DB: 여행, 관리자 참여 정보와 고유키 저장
         alt 저장 성공
             Server-->>App: 201 Created
         else 고유키 UNIQUE 위반
@@ -152,7 +152,7 @@ sequenceDiagram
 
 ### 트랜잭션과 동시성
 
-- 서버는 여행, 생성자 참여 정보와 고유키의 저장을 한 트랜잭션으로 묶는다.
+- 서버는 여행, 관리자 참여 정보와 고유키의 저장을 한 트랜잭션으로 묶는다.
 - 서버는 여행 생성 처리 전체를 한 트랜잭션으로 묶지 않는다. PostgreSQL은 오류가 난 트랜잭션에서 조회를 실행할 수 없기 때문이다.
 - 고유키 중복으로 저장에 실패하면 서버는 그 트랜잭션을 롤백한다.
 - 롤백한 뒤 서버는 새 트랜잭션에서 고유키로 여행을 다시 조회한다. 근거: [Issue #26](https://github.com/JECT-Study/Billit-5th-Docs/issues/26)
@@ -167,13 +167,13 @@ sequenceDiagram
 - 그 키로 만든 여행이 삭제되었으면 서버는 `409 TRIP_IDEMPOTENCY_KEY_REUSED`로 거절한다.
 - 다시 조회했을 때 여행 행이 없으면 서버는 `409 TRIP_IDEMPOTENCY_KEY_REUSED`로 거절한다.
 - 저장 실패의 SQLSTATE가 `23505`이고 위반한 제약이 `uq_trip_idempotency_key`일 때만 서버는 고유키 중복으로 판단한다.
-- 저장 중 하나라도 실패하면 서버는 여행, 생성자 참여 정보와 고유키를 모두 롤백한다.
+- 저장 중 하나라도 실패하면 서버는 여행, 관리자 참여 정보와 고유키를 모두 롤백한다.
 
 ### 검증
 
-- 같은 키의 요청이 동시에 오면 서버는 여행과 생성자 참여 정보를 한 번만 만든다.
+- 같은 키의 요청이 동시에 오면 서버는 여행과 관리자 참여 정보를 한 번만 만든다.
 - 응답을 받지 못한 뒤 같은 키로 다시 요청하면 서버는 처음 만든 여행을 `201 Created`로 반환한다.
-- 저장 중 생성자 참여 정보 저장이 실패하면 서버는 여행과 고유키도 저장하지 않는다.
+- 저장 중 관리자 참여 정보 저장이 실패하면 서버는 여행과 고유키도 저장하지 않는다.
 - 다른 회원이 사용한 키로 요청하면 서버는 `409 TRIP_IDEMPOTENCY_KEY_REUSED`로 거절한다.
 - 삭제한 여행의 키로 요청하면 서버는 `409 TRIP_IDEMPOTENCY_KEY_REUSED`로 거절한다.
 - 같은 회원이 같은 키로 본문 값을 바꿔 요청하면 서버는 처음 만든 여행을 반환한다.
