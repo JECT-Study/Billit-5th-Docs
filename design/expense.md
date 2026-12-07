@@ -52,7 +52,7 @@
 - `expense_item_member`는 `(expense_item_id, trip_member_id)` 조합을 한 행만 둔다.
 - `expense_share_amount`는 `(expense_id, trip_member_id)` 조합을 한 행만 둔다.
 - 전체 1/N 지출이면 서버는 `expense_item` 행 없이 선택한 참여자별 부담액을 `expense_share_amount`에 저장한다.
-- 전체 1/N 지출이면 서버는 `expense.discount_amount`를 0으로 저장하므로 `expense.original_amount`는 `expense.amount`와 같다.
+- 전체 1/N 지출이면 서버는 `expense.discount_amount`를 0으로 저장하므로 `expense.original_amount`는 `expense.amount`와 같다. 근거: [PR #187](https://github.com/JECT-Study/Billit-5th-Docs/pull/187)
 - 서버는 전체 1/N의 전체 할인을 거절하기 전에 저장한 행의 `discount_amount`와 `original_amount`를 지출을 수정할 때까지 바꾸지 않는다.
 - 품목별 지출이면 서버는 품목과 부담자 연결을 저장하고, 참여자별 합계를 `expense_share_amount`에 저장한다.
 - 서버는 결제 시각, 시간대, 현재 위치와 국가코드를 저장하지 않는다.

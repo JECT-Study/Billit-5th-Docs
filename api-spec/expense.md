@@ -712,7 +712,7 @@ HTTP `200 OK`를 반환한다.
 
 서버는 `exchangeRate`, `exchangeRateProvider`와 `exchangeRateBaseDate`를 [EXP-03 지출 생성](#exp-03-지출-생성)과 같은 기준으로 저장한다.
 
-[EXP-02 지출 상세](#exp-02-지출-상세)의 `discountAmount`가 0이 아닌 전체 1/N 지출을 수정할 때도 앱은 `discountAmount`를 생략하거나 `0.00`으로 보낸다.
+[EXP-02 지출 상세](#exp-02-지출-상세)의 `discountAmount`가 0이 아닌 전체 1/N 지출을 수정할 때도 앱은 `discountAmount`를 생략하거나 `0.00`으로 보낸다. 근거: [PR #187](https://github.com/JECT-Study/Billit-5th-Docs/pull/187)
 수정에 성공하면 서버는 그 지출의 `discountAmount`를 `0.00`으로, `originalAmount`를 `amount`와 같은 값으로 저장한다.
 
 서버는 새로 지정한 결제자와 부담자를 [EXP-03 지출 생성](#exp-03-지출-생성)과 같은 기준으로 검증한다.
