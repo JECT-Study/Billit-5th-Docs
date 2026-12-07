@@ -357,6 +357,7 @@ HTTP `201 Created`와 생성한 지출의 주소(`/api/v1/trips/{tripId}/expense
 | 400 | `COMMON_INVALID_REQUEST` | `Idempotency-Key`가 없거나 UUID 형식이 아님 |
 | 400 | `COMMON_INVALID_REQUEST` | 필수값이 없거나 형식 또는 값의 범위가 올바르지 않음 |
 | 400 | `COMMON_INVALID_REQUEST` | `splitType`에 맞지 않게 `tripMemberIds`나 `items`를 보냄 |
+| 400 | `COMMON_INVALID_REQUEST` | `splitType`이 `EQUAL`인데 `discountAmount`가 0이 아님 |
 | 400 | `COMMON_INVALID_REQUEST` | 최소 단위보다 작은 금액, KRW 지출의 `1.00`이 아닌 환율, 품목 금액보다 큰 상품 할인, 정수부가 10자리를 넘는 할인 전 총액이나 원화 환산액 |
 | 400 | `COMMON_INVALID_REQUEST` | `exchangeRateSource`가 `AUTO`인 외화 지출에 `exchangeRateProvider`나 `exchangeRateBaseDate`가 없음, 제공 기관이 공백뿐이거나 50자를 넘음, 기준일이 `paidDate`보다 늦거나 7일을 넘게 이름 |
 | 400 | `COMMON_INVALID_REQUEST` | `exchangeRateSource`가 `MANUAL`이거나 원화 지출인데 `exchangeRateProvider`나 `exchangeRateBaseDate`를 보냄 |
@@ -690,6 +691,7 @@ HTTP `200 OK`를 반환한다.
 | 400 | `COMMON_INVALID_REQUEST` | `X-Lock-Token`이 없거나 UUID 형식이 아님 |
 | 400 | `COMMON_INVALID_REQUEST` | 필수값이 없거나 형식 또는 값의 범위가 올바르지 않음 |
 | 400 | `COMMON_INVALID_REQUEST` | `splitType`에 맞지 않게 `tripMemberIds`나 `items`를 보냄 |
+| 400 | `COMMON_INVALID_REQUEST` | `splitType`이 `EQUAL`인데 `discountAmount`가 0이 아님 |
 | 400 | `COMMON_INVALID_REQUEST` | 최소 단위보다 작은 금액, KRW 지출의 `1.00`이 아닌 환율, 품목 금액보다 큰 상품 할인, 정수부가 10자리를 넘는 할인 전 총액이나 원화 환산액 |
 | 400 | `COMMON_INVALID_REQUEST` | `exchangeRateSource`가 `AUTO`인 외화 지출에 `exchangeRateProvider`나 `exchangeRateBaseDate`가 없음, 제공 기관이 공백뿐이거나 50자를 넘음, 기준일이 `paidDate`보다 늦거나 7일을 넘게 이름 |
 | 400 | `COMMON_INVALID_REQUEST` | `exchangeRateSource`가 `MANUAL`이거나 원화 지출인데 `exchangeRateProvider`나 `exchangeRateBaseDate`를 보냄 |
@@ -709,6 +711,9 @@ HTTP `200 OK`를 반환한다.
 저장에 실패하면 서버는 기존 지출과 수정 잠금을 유지한다.
 
 서버는 `exchangeRate`, `exchangeRateProvider`와 `exchangeRateBaseDate`를 [EXP-03 지출 생성](#exp-03-지출-생성)과 같은 기준으로 저장한다.
+
+[EXP-02 지출 상세](#exp-02-지출-상세)의 `discountAmount`가 0이 아닌 전체 1/N 지출을 수정할 때도 앱은 `discountAmount`를 생략하거나 `0.00`으로 보낸다. 근거: [PR #187](https://github.com/JECT-Study/Billit-5th-Docs/pull/187)
+수정에 성공하면 서버는 그 지출의 `discountAmount`를 `0.00`으로, `originalAmount`를 `amount`와 같은 값으로 저장한다.
 
 서버는 새로 지정한 결제자와 부담자를 [EXP-03 지출 생성](#exp-03-지출-생성)과 같은 기준으로 검증한다.
 수정 전 지출의 결제자를 결제자로, 부담자를 부담자로 다시 보내면 서버는 그 회원이 여행을 나갔거나 탈퇴했어도 거절하지 않는다.
@@ -872,11 +877,10 @@ JSON Part `request`의 필드:
 서버는 응답에 카드번호, 카드 승인번호, 영수증 번호, 카드사, 가맹점 사업자번호, 주소와 전화번호를 넣지 않는다.
 서버는 원본 이미지를 저장하지 않으며, 이미지 처리와 시간 제한 기준은 [지출 설계](../design/expense.md#영수증-이미지-처리)를 따른다.
 
-`splitType`이 `EQUAL`이면 서버는 `items`를 빈 배열로 반환하고, 품목의 상품 할인을 `discountAmount`에 더한다.
+`splitType`이 `EQUAL`이면 서버는 `items`를 빈 배열로, `discountAmount`를 `null`로 반환한다.
 `splitType`이 `BY_ITEM`이면 서버는 인식한 품목과 품목별 할인을 그대로 반환한다.
 통화가 KRW, JPY, USD, EUR, CNY가 아니면 서버는 `currency`를 `null`로 반환한다.
 금액이 0 미만이거나 정수부가 10자리를 넘거나 소수점 이하가 2자리를 넘으면 서버는 그 금액을 `null`로 반환한다.
-`splitType`이 `EQUAL`이면 서버는 상품 할인을 더한 `discountAmount`에도 같은 기준을 적용해, 범위를 벗어나면 `null`로 반환한다.
 
 일부 필드를 인식하지 못해도 서버는 인식한 부분 결과를 `200 OK`로 반환한다.
 서버는 인식하지 못한 단일 필드와 품목의 필드를 `null`로 반환한다.
@@ -936,8 +940,8 @@ JSON Part `request`의 필드:
 | `splitType` | String | 아니요 | 항상 | `EQUAL`은 전체 1/N, `BY_ITEM`은 품목별 분배다. |
 | `createdByTripMemberId` | String | 아니요 | 항상 | 지출을 등록한 회원의 여행 참여자 ID. 실제 결제자와 다를 수 있다. |
 | `paymentMethod` | String | 아니요 | 항상 | `CARD`는 일반 카드, `CASH`는 현금, `TRAVEL_CARD`는 트래블 카드다. |
-| `originalAmount` | String | 아니요 | 항상 | 할인 전 총액. 소수점 이하 2자리 문자열로 전달한다. |
-| `discountAmount` | String | 아니요 | 항상 | 전체 할인액. 소수점 이하 2자리 문자열로 전달한다. |
+| `originalAmount` | String | 아니요 | 항상 | 할인 전 총액. 소수점 이하 2자리 문자열로 전달한다. 전체 1/N이면 `amount`와 같다. 전체 1/N의 전체 할인을 거절하기 전에 저장한 지출이면 서버는 저장한 값을 반환한다. |
+| `discountAmount` | String | 아니요 | 항상 | 전체 할인액. 소수점 이하 2자리 문자열로 전달한다. 전체 1/N이면 `0.00`이다. 전체 1/N의 전체 할인을 거절하기 전에 저장한 지출이면 서버는 저장한 값을 반환한다. |
 | `exchangeRate` | String | 아니요 | 항상 | 외화 1단위당 원화 금액, 0보다 큼. 소수점 이하 2자리 문자열로 전달한다. |
 | `exchangeRateSource` | String | 아니요 | 항상 | `AUTO`, `MANUAL` 중 하나. AUTO는 API에서 가져온 환율, MANUAL은 개인 기록 또는 직접 입력한 환율이다. 제공 기관은 exchangeRateProvider로 구분한다. |
 | `exchangeRateProvider` | String | 예 | 항상 | API 환율을 고시한 기관. `ECB`는 유럽중앙은행이다. 직접 입력한 환율이거나 원화 지출이면 null. |
@@ -975,8 +979,8 @@ JSON Part `request`의 필드:
 | `paidDate` | String | 필수 | 없음 | YYYY-MM-DD. 사용자가 입력한 현지 결제 날짜. 시각은 수집하지 않으며 UTC 변환 없음. |
 | `paymentMethod` | String | 필수 | 없음 | `CARD`는 일반 카드, `CASH`는 현금, `TRAVEL_CARD`는 트래블 카드다. |
 | `payerTripMemberId` | String | 필수 | 없음 | 실제 결제자의 여행 참여자 ID. 이 여행에 참여 중인 로그인 참여자만 지정할 수 있다. 지출 수정의 예외는 [EXP-07 지출 수정](#exp-07-지출-수정)의 처리 규칙을 따른다. |
-| `amount` | String | 필수 | 없음 | 할인 후 결제액. 상품 할인과 전체 할인을 모두 적용한 뒤 실제로 결제한 총액이며 세금과 봉사료를 포함한다. 0 이상이고 정수부 10자리 이하인 소수점 이하 2자리 문자열. 결제 통화의 최소 단위보다 작은 소수는 받지 않으며 KRW와 JPY는 소수 부분이 `.00`이어야 한다. 전체 1/N이면 영수증의 상품 할인은 `discountAmount`에 더해 보낸다. 할인 전 총액은 서버가 이 값과 할인액으로 계산한다. |
-| `discountAmount` | String | 선택 | "0.00" | 전체 할인액. 형식은 `amount`와 같다. null은 보낼 수 없다. |
+| `amount` | String | 필수 | 없음 | 할인 후 결제액. 상품 할인과 전체 할인을 모두 적용한 뒤 실제로 결제한 총액이며 세금과 봉사료를 포함한다. 0 이상이고 정수부 10자리 이하인 소수점 이하 2자리 문자열. 결제 통화의 최소 단위보다 작은 소수는 받지 않으며 KRW와 JPY는 소수 부분이 `.00`이어야 한다. 할인 전 총액은 서버가 이 값과 할인액으로 계산한다. |
+| `discountAmount` | String | 선택 | "0.00" | 전체 할인액. 형식은 `amount`와 같다. null은 보낼 수 없다. splitType=EQUAL이면 생략하거나 `0.00`을 보낸다. EQUAL에서 값이 0이 아니면 400. |
 | `exchangeRate` | String | 필수 | 없음 | 결제 통화 1단위의 원화 금액. 0보다 크고 정수부 10자리 이하인 소수점 이하 2자리 문자열. KRW 지출은 `1.00`이어야 한다. |
 | `exchangeRateSource` | String | 필수 | 없음 | `AUTO`, `MANUAL` 중 하나. `AUTO`는 FX-03이 반환한 환율을 고치지 않고 쓴 경우이고, 환율을 직접 수정했으면 `MANUAL`을 보낸다. |
 | `exchangeRateProvider` | String | 조건부 | 없음 | 외화 지출의 `exchangeRateSource`가 `AUTO`이면 필수이며 FX-03 응답의 `provider`를 그대로 보낸다. 공백뿐이거나 50자를 넘으면 400. `MANUAL`이거나 원화 지출이면 보낼 수 없고, 보내면 400. |
@@ -1014,7 +1018,7 @@ JSON Part `request`의 필드:
 | `paidDate` | String | 예 | 항상 | YYYY-MM-DD. 영수증의 현지 결제 날짜. 인식 실패 시 null. 시각은 반환하지 않음. |
 | `currency` | String | 예 | 항상 | KRW, JPY, USD, EUR, CNY 중 하나. 인식하지 못했거나 그 밖의 통화면 null. |
 | `amount` | String | 예 | 항상 | 소수점 이하 2자리 할인 후 결제액. 상품 할인과 전체 할인을 모두 적용한 뒤 실제로 결제한 총액이며 세금과 봉사료를 포함한다. [ExpenseInput](#expenseinput)의 `amount`와 같은 뜻이다. 인식 실패 시 null. |
-| `discountAmount` | String | 예 | 항상 | 전체 할인액. `splitType`이 `EQUAL`이면 품목의 상품 할인을 더한 값. 할인이 없거나 인식하지 못하면 null. |
+| `discountAmount` | String | 예 | 항상 | 전체 할인액. `splitType`이 `EQUAL`이거나, 할인이 없거나 인식하지 못하면 null. |
 | `items` | Array&lt;[RecognizedItem](#recognizeditem)&gt; | 아니요 | 항상 | 인식된 품목. `splitType`이 `EQUAL`이거나 품목을 인식하지 못하면 빈 배열. |
 
 ### RecognizedItem
