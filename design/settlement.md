@@ -325,7 +325,9 @@ RETURNING id;
 ## 정산 계산과 발행
 
 서버는 참여자별 잔액으로 송금 관계를 계산한다.
-정산을 확정하면 서버는 포함 지출과 양수 금액의 송금 관계를 저장한다.
+정산을 확정하면 서버는 포함 지출의 스냅샷과 양수 금액의 송금 관계를 저장한다.
+스냅샷은 정산서에 보여 줄 지출과 부담액을 확정할 때의 값으로 복사한 기록이다.
+정산서는 지출 원본이 아니라 스냅샷을 읽으므로, 정산을 취소한 뒤 지출이 바뀌어도 정산서는 바뀌지 않는다([정산 취소](../policy/settlement.md#정산-취소)).
 
 ### 저장 데이터
 
@@ -337,6 +339,18 @@ RETURNING id;
 | `settlement_expense.settlement_id` | `BIGINT` | NOT NULL, FK `settlement.id` | 포함 지출을 연결한 정산 |
 | `settlement_expense.trip_id` | `BIGINT` | NOT NULL, FK `trip.id` | 정산의 여행 |
 | `settlement_expense.expense_id` | `BIGINT` | NOT NULL, FK `expense.id` | 발행할 때 포함한 지출 |
+| `settlement_expense.name` | `VARCHAR(50)` | NOT NULL | 확정할 때의 지출 이름 |
+| `settlement_expense.paid_date` | `DATE` | NOT NULL | 확정할 때의 결제 날짜 |
+| `settlement_expense.payment_method` | `payment_method` | NOT NULL | 확정할 때의 결제수단 |
+| `settlement_expense.payer_trip_member_id` | `BIGINT` | NOT NULL, FK `trip_member.id` | 확정할 때의 결제자 |
+| `settlement_expense.currency` | `CHAR(3)` | NOT NULL | 확정할 때의 결제 통화 |
+| `settlement_expense.amount` | `BIGINT` | NOT NULL | 확정할 때의 최종 결제액. 결제 통화의 최소 단위 정수 |
+| `settlement_expense.exchange_rate` | `DECIMAL(24,12)` | NOT NULL | 확정할 때의 적용 환율 |
+| `settlement_expense.krw_amount` | `BIGINT` | NOT NULL | 확정할 때의 최종 결제액의 원화 환산액 |
+| `settlement_expense_share.settlement_expense_id` | `BIGINT` | NOT NULL, FK `settlement_expense.id` | 부담액을 복사한 포함 지출 |
+| `settlement_expense_share.trip_member_id` | `BIGINT` | NOT NULL, FK `trip_member.id` | 부담자 |
+| `settlement_expense_share.amount` | `BIGINT` | NOT NULL | 확정할 때의 할인 반영 부담액. 결제 통화의 최소 단위 정수 |
+| `settlement_expense_share.krw_amount` | `BIGINT` | NOT NULL | 확정할 때의 할인 반영 원화 부담액 |
 | `transfer.settlement_id` | `BIGINT` | NOT NULL, FK `settlement.id` | 송금 관계의 정산 |
 | `transfer.trip_id` | `BIGINT` | NOT NULL, FK `trip.id` | 정산의 여행 |
 | `transfer.sender_trip_member_id` | `BIGINT` | NOT NULL, FK `trip_member.id` | 송금인 |
@@ -349,6 +363,13 @@ RETURNING id;
 - `settlement`에는 `issued_at`을 두지 않는다.
 - 정산 Entity는 저장할 때 생성 시각을 기록하는 공통 `BaseEntity`를 상속하지 않고, 준비를 시작한 시각은 따로 보존하지 않는다. 근거: [Issue #102 논의 결과](https://github.com/JECT-Study/Billit-5th-Docs/issues/102)
 - `settlement_expense`는 `(settlement_id, expense_id)` 조합을 한 행만 두고, `expense_id` 단독 UNIQUE는 두지 않는다.
+- `settlement_expense_share`는 `(settlement_expense_id, trip_member_id)` 조합을 한 행만 둔다.
+- `settlement_expense_share`에는 내 정산 조회가 부담자로 정산을 찾도록 `trip_member_id` 인덱스를 둔다.
+- 서버는 스냅샷 컬럼을 확정할 때 한 번 저장하고, 지출을 수정하거나 삭제해도 스냅샷을 바꾸지 않는다.
+- 스냅샷에는 정산서에 보여 주지 않는 지출 품목, 수정 잠금과 생성 멱등 키를 복사하지 않는다.
+- 스냅샷에는 참여자 닉네임을 복사하지 않는다. 정산서는 조회할 때의 여행방 닉네임을 보여 준다.
+- 여행 삭제, 나가기와 회원 탈퇴는 `trip_member` 행을 지우지 않는다.
+- 행을 지우는 비로그인 참여자 삭제는 여행 확정 전에만 하므로, 정산이 참조하는 `trip_member` 행은 지워지지 않는다([여행과 참여자](trip.md#처리-흐름)).
 - 서버는 금액 0원인 `transfer` 행을 저장하지 않는다.
 - 서버는 송금인과 수령인을 `trip_member.id`로 저장한다. 비로그인 참여자도 송금인이 될 수 있다.
 
@@ -401,7 +422,8 @@ sequenceDiagram
     Server->>Server: 상태, 준비 소유권, 토큰, 만료와 정산 방식 일치 검증
     Server->>DB: 점유한 지출과 부담액 조회
     Server->>Server: 잔액과 송금 관계 다시 계산
-    Server->>DB: settlement_expense와 transfer 저장
+    Server->>DB: 포함 지출 스냅샷과 부담액 스냅샷 저장
+    Server->>DB: transfer 저장
     Server->>DB: IN_PROGRESS 또는 COMPLETED 전환과 created_at 기록
     Server->>DB: COMMIT
     Server-->>App: 200 정산서 결과
@@ -425,6 +447,8 @@ sequenceDiagram
 - 저장할 송금 관계가 0건이면 서버는 `IN_PROGRESS`를 거치지 않고 `COMPLETED`로 전환한다. 근거: [Issue #101](https://github.com/JECT-Study/Billit-5th-Docs/issues/101)
 - 확정하면 서버는 준비 만료 시각을 비운다.
 - 확정해도 서버는 지출의 `settlement_id`를 유지한다.
+- 서버는 잔액 계산에 쓴 지출과 같은 지출을 스냅샷으로 저장한다. 정산 행을 잠근 동안 점유한 지출은 수정하거나 삭제할 수 없어, 계산과 저장 사이에 지출 값이 바뀌지 않는다.
+- 서버는 지출의 `expense_share_amount` 행마다 `settlement_expense_share` 행을 저장한다.
 
 민지가 숙소비 90,000원을, 지훈이 식사비 30,000원을 내고 두 지출을 민지, 지훈, 서연이 균등하게 부담한다고 가정한다.
 다음은 송금 관계와 발행 시각의 가상 예시다.
@@ -437,7 +461,41 @@ sequenceDiagram
    결과: 잔액은 민지 +50,000원, 지훈 -10,000원, 서연 -40,000원이다. 송금 관계는 서연이 민지에게 40,000원, 지훈이 민지에게 10,000원이다.
 
 3. 14:03에 정산을 확정한다.
-   결과: `status = IN_PROGRESS`, `created_at`은 14:03이다. 포함 지출 연결과 송금 관계 두 건을 저장하고 지출 점유를 유지한다.
+   결과: `status = IN_PROGRESS`, `created_at`은 14:03이다. 두 지출의 스냅샷, 부담액 스냅샷 여섯 건과 송금 관계 두 건을 저장하고 지출 점유를 유지한다.
+```
+
+### 쿼리
+
+서버는 아래 두 쿼리를 확정 트랜잭션에서 정산 행을 잠근 뒤 실행한다.
+다음 쿼리는 정산이 점유한 지출을 포함 지출 스냅샷으로 저장한다.
+
+```sql
+-- 포함 지출 스냅샷 저장
+INSERT INTO settlement_expense (
+    settlement_id, trip_id, expense_id,
+    name, paid_date, payment_method, payer_trip_member_id,
+    currency, amount, exchange_rate, krw_amount,
+    created_at, updated_at
+)
+SELECT :settlement_id, e.trip_id, e.id,
+       e.name, e.paid_date, e.payment_method, e.payer_trip_member_id,
+       e.currency, e.amount, e.exchange_rate, e.krw_amount,
+       :now, :now
+FROM expense e
+WHERE e.settlement_id = :settlement_id
+  AND e.trip_id = :trip_id
+  AND e.deleted_at IS NULL;
+```
+
+다음 쿼리는 포함 지출 스냅샷마다 지출의 부담액을 복사한다.
+
+```sql
+-- 부담액 스냅샷 저장
+INSERT INTO settlement_expense_share (settlement_expense_id, trip_member_id, amount, krw_amount)
+SELECT se.id, sa.trip_member_id, sa.amount, sa.krw_amount
+FROM settlement_expense se
+JOIN expense_share_amount sa ON sa.expense_id = se.expense_id
+WHERE se.settlement_id = :settlement_id;
 ```
 
 ### 트랜잭션과 동시성
@@ -448,12 +506,13 @@ sequenceDiagram
 - 서버는 확정 트랜잭션에서 요청자 권한을 확인한 뒤 정산 행을 잠근다.
 - 행을 잠근 뒤 서버는 `deleted_at IS NULL`, `DRAFT`, 준비 소유권, 토큰, 만료와 정산 방식 일치를 확인한다.
 - 확인을 통과하면 서버는 정산 행을 잠근 시점에 이 정산이 점유한 지출로 다시 계산한다.
-- 서버는 포함 지출 연결, 송금 관계 저장과 상태 전환을 한 트랜잭션에서 실행한다.
+- 서버는 포함 지출 스냅샷, 부담액 스냅샷, 송금 관계 저장과 상태 전환을 한 트랜잭션에서 실행한다.
 - 서버는 커밋한 뒤 저장한 결과로 정산서를 제공한다.
 
 ### 실패 처리
 
 - 미리보기를 하지 않았거나 요청한 정산 방식이 저장한 방식과 다르면 서버는 확정을 거절한다.
+- 포함 지출 스냅샷의 저장 행 수가 잔액 계산에 쓴 지출 수와 다르면 서버는 확정 트랜잭션을 롤백한다.
 - 확정 중 저장이 하나라도 실패하면 서버는 확정 트랜잭션 전체를 롤백한다.
 
 ### 검증
@@ -461,7 +520,9 @@ sequenceDiagram
 - 같은 입력으로 미리보기와 확정을 하면 서버는 같은 송금 관계를 저장한다.
 - 지출과 참여자의 입력 순서가 달라도 서버는 같은 송금 관계를 계산한다.
 - 서버가 계산한 송금 횟수는 가능한 가장 적은 횟수다.
-- 확정 중 송금 관계 저장이 실패하면 서버는 포함 지출 연결과 상태 전환도 롤백한다.
+- 확정 중 송금 관계 저장이 실패하면 서버는 포함 지출 스냅샷, 부담액 스냅샷과 상태 전환도 롤백한다.
+- 정산을 확정하면 서버는 포함 지출 수만큼 포함 지출 스냅샷을, 그 지출의 부담액 행 수만큼 부담액 스냅샷을 저장한다.
+- 확정한 정산의 지출 스냅샷은 확정할 때의 지출 이름, 결제 날짜, 결제수단, 결제자, 통화, 결제액, 환율과 원화 환산액과 같다.
 - 같은 정산의 확정을 두 번 요청하면 서버는 송금 관계를 한 번만 저장한다.
 - 정산을 확정하면 서버는 `created_at`에 확정 시각을 기록한다.
 - 송금 관계가 0건인 정산을 확정하면 서버는 `COMPLETED`로 전환하고 `created_at`에 확정 시각을 기록한다.
@@ -470,6 +531,15 @@ sequenceDiagram
 
 서버는 수령 확인과 취소, 발행, 만료 정리가 같은 정산을 동시에 바꾸지 않도록 정산 행을 잠근 뒤 상태를 다시 검증한다.
 
+### 저장 데이터
+
+| 이름 | 타입 | 제약 | 뜻 |
+| --- | --- | --- | --- |
+| `settlement.canceled_at` | `TIMESTAMPTZ` | NULL | 발행 정산을 취소한 시각. NULL이면 취소하지 않은 정산 |
+
+- 서버는 취소 시각을 `settlement.updated_at`으로 대신하지 않는다. `updated_at`은 행을 바꿀 때마다 갱신하므로 취소 시각을 보존하지 못한다.
+- `status = CANCELED`인 정산만 `canceled_at`에 값이 있다.
+
 ### 처리 흐름
 
 다음 표는 요청별 검증과 같은 트랜잭션의 변경이다.
@@ -477,13 +547,40 @@ sequenceDiagram
 | 요청 | 검증 | 같은 트랜잭션의 변경 |
 | --- | --- | --- |
 | [수령 확인](../api-spec/settlement.md#settle-13-수령-확인) | `IN_PROGRESS`, 로그인한 실제 수령인, 확인하지 않은 송금 | `received_at` 기록, 확인할 수 있는 나머지 관계가 모두 끝나면 `COMPLETED` 전환 |
-| [정산 취소](../api-spec/settlement.md#settle-14-발행-정산-취소) | 관리자, `IN_PROGRESS`, 수령 확인 0건 | `CANCELED` 전환, 정산을 가리키는 지출의 `settlement_id` 해제 |
+| [정산 취소](../api-spec/settlement.md#settle-14-발행-정산-취소) | 관리자, `IN_PROGRESS`, 수령 확인 0건 | `CANCELED` 전환과 `canceled_at` 기록, 정산을 가리키는 지출의 `settlement_id` 해제 |
+
+다음은 발행 정산 취소의 호출 순서다.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant App as 앱
+    participant Server as 서버
+    participant DB as DB
+
+    App->>Server: POST /api/v1/trips/{tripId}/settlements/{settlementId}/cancel
+    Server->>DB: BEGIN
+    Server->>Server: 관리자 권한 검증
+    Server->>DB: 정산 행 SELECT FOR NO KEY UPDATE
+    Server->>DB: 수령 확인 여부 조회
+    alt IN_PROGRESS이며 수령 확인 0건
+        Server->>DB: 지출 settlement_id 해제
+        Server->>DB: CANCELED 전환과 canceled_at 기록
+        Server->>DB: COMMIT
+        Server-->>App: 200 취소 결과
+    else 취소할 수 없음
+        Server->>DB: ROLLBACK
+        Server-->>App: 409 SETTLEMENT_CANCELLATION_NOT_ALLOWED
+    end
+```
 
 - 첫 수령 확인을 기록해도 서버는 별도 상태를 추가하지 않고 `IN_PROGRESS`를 유지한다.
 - 수령 확인이 한 건이라도 있으면 서버는 정산 취소를 거절한다.
+- 송금 관계가 0건이라 확정할 때 `COMPLETED`가 된 정산은 `IN_PROGRESS`를 거치지 않으므로 서버는 취소를 거절한다([정산 취소](../policy/settlement.md#정산-취소)).
 - 수령인이 탈퇴했거나 여행을 나간 송금 관계는 서버가 확인할 수 없는 관계로 보고 완료 판단에서 제외한다.
 - 송금인만 탈퇴했으면 로그인한 수령인은 수령을 확인할 수 있다.
 - 완료한 정산의 탈퇴 회원의 송금 관계와 금액의 삭제는 [유저 설계서](user.md#처리-흐름)를 따른다.
+- 정산을 취소해도 서버는 `settlement_expense`, `settlement_expense_share`와 `transfer` 행을 지우거나 바꾸지 않는다. 취소된 정산서는 이 행으로 만든다.
 - 취소한 정산의 지출을 다시 정산하면 서버는 새 정산 ID로 준비한다.
 
 앞의 정산 900에 지훈이 민지에게 보내는 10,000원과 서연이 민지에게 보내는 40,000원이 있다고 가정한다.
@@ -496,24 +593,105 @@ sequenceDiagram
 2. 민지가 서연의 40,000원도 받았다고 확인한다.
    결과: 정산 상태는 `COMPLETED`로 바뀐다.
 
-3. 수령 확인 전에 정산 900을 취소하고 지출 101을 정산 901에 다시 넣는다.
-   결과: 서버는 `settlement_expense`에 (901, 101)을 저장한다. 정산 900의 연결 (900, 101)을 남기는지는 취소 이력의 보존 범위에 따라 달라지며, 남겨도 `expense_id` 단독 UNIQUE가 없으므로 두 행을 함께 저장할 수 있다.
+3. 1번 대신 수령 확인 전에 관리자가 정산 900을 취소한다.
+   결과: 정산 상태는 `CANCELED`로 바뀌고 숙소비 지출 101의 `settlement_id`는 NULL이 된다. 정산 900의 스냅샷과 송금 관계는 남는다.
+
+4. 지출 101의 결제액을 120,000원으로 수정한 뒤 정산 901로 다시 확정한다.
+   결과: 서버는 `settlement_expense`에 (901, 101)을 120,000원으로 저장한다. (900, 101)의 90,000원은 바뀌지 않으며, `expense_id` 단독 UNIQUE가 없으므로 두 행을 함께 저장한다.
+```
+
+### 쿼리
+
+서버는 관리자 권한을 확인한 뒤 취소 트랜잭션에서 아래 쿼리를 차례로 실행한다.
+다음 쿼리는 취소할 정산 행을 잠근다.
+
+```sql
+-- 취소할 정산 행 잠금
+SELECT id, status
+FROM settlement
+WHERE id = :settlement_id
+  AND trip_id = :trip_id
+  AND deleted_at IS NULL
+FOR NO KEY UPDATE;
+```
+
+다음 쿼리는 정산에 수령 확인한 송금 관계가 있는지 확인한다.
+
+```sql
+-- 수령 확인 여부
+SELECT EXISTS (
+    SELECT 1
+    FROM transfer
+    WHERE settlement_id = :settlement_id
+      AND received_at IS NOT NULL
+);
+```
+
+다음 쿼리는 정산이 점유한 지출의 점유를 푼다.
+
+```sql
+-- 취소한 정산의 지출 점유 해제
+UPDATE expense
+SET settlement_id = NULL
+WHERE id IN (
+      SELECT id
+      FROM expense
+      WHERE settlement_id = :settlement_id
+        AND trip_id = :trip_id
+      ORDER BY id
+      FOR UPDATE
+  )
+  AND settlement_id = :settlement_id
+  AND trip_id = :trip_id;
+```
+
+하위 쿼리는 [선택한 지출 일괄 점유](#쿼리)와 같이 지출 ID 오름차순으로 행 잠금을 얻는다.
+
+다음 쿼리는 정산을 `CANCELED`로 바꾸고 취소 시각을 기록한다.
+
+```sql
+-- 발행 정산 취소
+UPDATE settlement
+SET status = 'CANCELED',
+    canceled_at = :now,
+    updated_at = :now
+WHERE id = :settlement_id
+  AND trip_id = :trip_id
+  AND deleted_at IS NULL
+  AND status = 'IN_PROGRESS'
+RETURNING id;
 ```
 
 ### 트랜잭션과 동시성
 
 - 서버는 수령 확인과 정산 취소를 같은 정산 행의 잠금을 얻은 트랜잭션에서 실행한다.
 - 서버는 정산 행을 잠근 뒤 정산 상태와 수령 확인 건수를 다시 확인한다.
+- 서버는 지출 점유 해제와 `CANCELED` 전환을 한 트랜잭션에서 실행한다.
+- 정산 취소는 정산 행을 잠근 뒤 지출 행을 잠근다. 수령 확인은 정산 행을 잠근 뒤 송금 관계 행을 갱신한다.
+- 지출 수정 잠금 획득과 정산 준비는 `settlement_id`가 NULL인 지출만 바꾸므로, 취소가 커밋되기 전에는 취소 중인 정산의 지출을 바꾸지 않는다.
+
+### 실패 처리
+
+- 요청자가 여행 관리자가 아니면 서버는 `403`으로 거절한다.
+- 정산 행이 없거나 경로의 여행에 속하지 않으면 서버는 `404`로 응답한다.
+- 정산 행을 잠근 뒤 상태가 `IN_PROGRESS`가 아니면 서버는 `409 SETTLEMENT_CANCELLATION_NOT_ALLOWED`로 거절한다.
+- 수령 확인한 송금 관계가 있으면 서버는 `409 SETTLEMENT_CANCELLATION_NOT_ALLOWED`로 거절한다.
+- `CANCELED` 전환의 갱신이 0건이면 서버는 지출 점유 해제까지 롤백한다.
 
 ### 검증
 
 - 같은 정산에 수령 확인과 취소를 동시에 요청하면 서버는 둘 중 하나만 반영한다.
-- 취소한 정산의 지출을 다시 정산하면 서버는 새 정산 ID로 포함 지출 연결을 저장한다.
+- 수령 확인이 0건인 `IN_PROGRESS` 정산을 관리자가 취소하면 서버는 `CANCELED`로 바꾸고 포함 지출의 `settlement_id`를 NULL로 바꾼다.
+- 정산을 취소하면 서버는 `canceled_at`에 취소 시각을 기록한다.
+- 송금 관계가 0건인 `COMPLETED` 정산을 취소하면 서버는 `409`로 거절한다.
+- 이미 `CANCELED`인 정산을 다시 취소하면 서버는 `409`로 거절한다.
+- 정산을 취소하면 서버는 그 정산의 포함 지출 스냅샷, 부담액 스냅샷과 송금 관계를 그대로 둔다.
+- 취소한 정산의 지출을 다시 정산하면 서버는 새 정산 ID로 포함 지출 스냅샷을 저장한다.
 
 ## 정산서 조회
 
-서버는 개인 정산서를 저장하지 않고, 조회할 때마다 포함 지출과 송금 관계로 만든다([유저 설계서](user.md#처리-흐름)).
-이 절은 [SETTLE-08부터 SETTLE-12까지](../api-spec/settlement.md#정산서-조회-api)의 조회를 다루며, 취소한 정산의 발행 당시 값을 보존하는 구조는 다루지 않는다.
+서버는 개인 정산서를 저장하지 않고, 조회할 때마다 포함 지출 스냅샷, 부담액 스냅샷과 송금 관계로 만든다([유저 설계서](user.md#처리-흐름)).
+이 절은 [SETTLE-08부터 SETTLE-12까지](../api-spec/settlement.md#정산서-조회-api)의 조회를 다룬다.
 조회 조건과 표시 기준은 [정산서 조회와 공유](../policy/settlement.md#정산서-조회와-공유)를 따른다.
 
 ### 처리 흐름
@@ -531,7 +709,7 @@ sequenceDiagram
     Server->>DB: BEGIN READ ONLY, REPEATABLE READ
     Server->>DB: 조회 권한과 발행 정산 확인
     alt 조회할 수 있음
-        Server->>DB: 포함 지출, 부담액, 송금 관계와 참여자 조회
+        Server->>DB: 지출 스냅샷, 부담액 스냅샷, 송금 관계와 참여자 조회
         Server->>Server: 총액, 잔액과 내 송금 총액 계산
         Server->>DB: COMMIT
         Server-->>App: 200 조회 결과
@@ -559,16 +737,18 @@ sequenceDiagram
 | 값 | 기준 |
 | --- | --- |
 | 포함 지출 건수 | 정산의 `settlement_expense` 행 수 |
-| 원화 통합의 총액 | 포함 지출의 `expense.krw_amount` 합계 |
-| 통화별 정산의 총액 | 포함 지출의 `expense.amount`를 결제 통화별로 합산한 값 |
-| 결제액과 부담액 | [정산 계산과 발행](#정산-계산과-발행)의 잔액 입력과 같은 컬럼의 합계 |
+| 원화 통합의 총액 | `settlement_expense.krw_amount` 합계 |
+| 통화별 정산의 총액 | `settlement_expense.amount`를 결제 통화별로 합산한 값 |
+| 결제액 | 결제자별 `settlement_expense`의 결제액 합계 |
+| 부담액 | 부담자별 `settlement_expense_share`의 부담액 합계 |
 | 송금 관계 | 저장한 `transfer` 행 |
 | 내 송금 총액 | 요청자가 송금인인 `transfer.amount`의 통화별 합계 |
-| 수령 확인 가능 여부 | 수령인의 `trip_member.status`가 `MEMBER`이면 가능 |
-| 정산 참여자 | 포함 지출의 결제자와 부담자 |
+| 수령 확인 가능 여부 | 정산이 `CANCELED`가 아니고 수령인의 `trip_member.status`가 `MEMBER`이면 가능 |
+| 정산 참여자 | 포함 지출 스냅샷의 결제자와 부담액 스냅샷의 부담자 |
 
-- 서버는 잔액과 총액을 저장하지 않고 포함 지출의 저장값으로 계산한다.
-- `IN_PROGRESS`와 `COMPLETED` 정산은 지출 점유를 유지하므로, 계산에 쓰는 지출 값은 발행할 때와 같다.
+- 서버는 잔액과 총액을 저장하지 않고 스냅샷으로 계산한다.
+- 스냅샷은 확정한 뒤 바뀌지 않으므로, 서버는 정산 상태와 관계없이 확정할 때의 지출 값으로 계산한다.
+- 원화 통합의 결제액과 부담액은 원화 환산액 컬럼(`krw_amount`)을, 통화별 정산은 결제 통화 컬럼(`amount`)을 합산한다.
 - 서버는 미리보기, 확정과 조회에 같은 잔액 계산 기준을 적용한다.
 - 서버는 송금 관계를 다시 계산하지 않는다.
 - 서버는 송금 관계를 통화 순서(`KRW`, `JPY`, `USD`, `EUR`, `CNY`)와 `transfer.id` 오름차순으로 반환한다. 확정할 때 계산한 순서대로 저장하므로 같은 통화 안의 ID 순서가 계산 순서다.
@@ -616,15 +796,14 @@ WHERE tm.member_id = :member_id
   AND EXISTS (
       SELECT 1
       FROM settlement_expense se
-      JOIN expense e ON e.id = se.expense_id
       WHERE se.settlement_id = s.id
         AND (
-            e.payer_trip_member_id = tm.id
+            se.payer_trip_member_id = tm.id
             OR EXISTS (
                 SELECT 1
-                FROM expense_share_amount sa
-                WHERE sa.expense_id = e.id
-                  AND sa.trip_member_id = tm.id
+                FROM settlement_expense_share ss
+                WHERE ss.settlement_expense_id = se.id
+                  AND ss.trip_member_id = tm.id
             )
         )
   )
@@ -640,14 +819,13 @@ LIMIT :size OFFSET :offset;
 
 ```sql
 -- 정산별 지출 건수와 총액
-SELECT se.settlement_id, e.currency,
+SELECT settlement_id, currency,
        COUNT(*) AS expense_count,
-       SUM(e.amount) AS amount,
-       SUM(e.krw_amount) AS krw_amount
-FROM settlement_expense se
-JOIN expense e ON e.id = se.expense_id
-WHERE se.settlement_id IN (:settlement_ids)
-GROUP BY se.settlement_id, e.currency;
+       SUM(amount) AS amount,
+       SUM(krw_amount) AS krw_amount
+FROM settlement_expense
+WHERE settlement_id IN (:settlement_ids)
+GROUP BY settlement_id, currency;
 ```
 
 다음 쿼리는 목록에 담을 정산들의 내 송금 총액을 구한다.
@@ -666,22 +844,21 @@ GROUP BY settlement_id, currency;
 
 ```sql
 -- 정산서의 결제 상세
-SELECT e.id, e.name, e.paid_date, e.payment_method, e.currency, e.exchange_rate,
-       e.amount, e.krw_amount, e.payer_trip_member_id,
-       COALESCE(sa.amount, 0) AS share_amount,
-       COALESCE(sa.krw_amount, 0) AS krw_share_amount
+SELECT se.expense_id, se.name, se.paid_date, se.payment_method, se.currency, se.exchange_rate,
+       se.amount, se.krw_amount, se.payer_trip_member_id,
+       COALESCE(ss.amount, 0) AS share_amount,
+       COALESCE(ss.krw_amount, 0) AS krw_share_amount
 FROM settlement_expense se
-JOIN expense e ON e.id = se.expense_id
-LEFT JOIN expense_share_amount sa
-       ON sa.expense_id = e.id
-      AND sa.trip_member_id = :trip_member_id
+LEFT JOIN settlement_expense_share ss
+       ON ss.settlement_expense_id = se.id
+      AND ss.trip_member_id = :trip_member_id
 WHERE se.settlement_id = :settlement_id
-ORDER BY e.paid_date, e.id;
+ORDER BY se.paid_date, se.expense_id;
 ```
 
 ### 트랜잭션과 동시성
 
-- 서버는 한 조회의 쿼리를 `REPEATABLE READ` 읽기 전용 트랜잭션에서 실행한다. 조회 중에 정산 취소와 지출 수정이 커밋되어도 한 시점의 값으로 응답하기 위해서다.
+- 서버는 한 조회의 쿼리를 `REPEATABLE READ` 읽기 전용 트랜잭션에서 실행한다. 조회 중에 정산 취소나 수령 확인이 커밋되어도 한 시점의 값으로 응답하기 위해서다.
 - 서버는 조회에서 정산과 지출의 행 잠금을 얻지 않는다.
 - 서버는 조회로 정산 상태와 수령 확인 시각을 바꾸지 않는다.
 
@@ -708,3 +885,5 @@ ORDER BY e.paid_date, e.id;
 - 결제 상세를 조회하면 서버는 지출을 결제 날짜 오름차순과 적용 환율로 반환하고, 결제 날짜가 같으면 지출 ID 오름차순으로 반환한다.
 - 수령인이 나갔거나 탈퇴한 송금 관계를 조회하면 서버는 수령 확인 불가로 반환하고 기존 수령 확인 시각을 유지한다.
 - 송금인과 수령인이 모두 탈퇴한 송금 관계가 있으면 서버는 그 관계를 응답에서 뺀다.
+- 취소한 정산의 지출을 수정하거나 삭제한 뒤 취소된 정산서를 조회하면 서버는 확정할 때의 지출 값과 잔액을 반환한다.
+- 취소된 정산서를 조회하면 서버는 모든 송금 관계의 수령 확인 가능 여부를 false로 반환한다.
