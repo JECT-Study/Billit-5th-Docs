@@ -30,6 +30,9 @@
   - [LockExpiry](#lockexpiry)
   - [MethodInput](#methodinput)
   - [SettlementPreview](#settlementpreview)
+  - [PreviewTotal](#previewtotal)
+  - [PreviewBalance](#previewbalance)
+  - [ShareDetail](#sharedetail)
   - [CurrencyTotal](#currencytotal)
   - [Balance](#balance)
   - [TransferPreview](#transferpreview)
@@ -424,7 +427,9 @@ HTTP `200 OK`를 반환한다.
     "totals": [
       {
         "currency": "KRW",
-        "amount": "12000.00"
+        "amount": "12000.00",
+        "expenseCount": 1,
+        "amountKrw": "12000.00"
       }
     ],
     "balances": [
@@ -433,14 +438,28 @@ HTTP `200 OK`를 반환한다.
         "currency": "KRW",
         "paidAmount": "12000.00",
         "shareAmount": "6000.00",
-        "balance": "6000.00"
+        "balance": "6000.00",
+        "shareDetails": [
+          {
+            "currency": "KRW",
+            "shareAmount": "6000.00",
+            "shareAmountKrw": "6000.00"
+          }
+        ]
       },
       {
         "tripMemberId": "participant-example-b",
         "currency": "KRW",
         "paidAmount": "0.00",
         "shareAmount": "6000.00",
-        "balance": "-6000.00"
+        "balance": "-6000.00",
+        "shareDetails": [
+          {
+            "currency": "KRW",
+            "shareAmount": "6000.00",
+            "shareAmountKrw": "6000.00"
+          }
+        ]
       }
     ],
     "transfers": [
@@ -465,15 +484,14 @@ HTTP `200 OK`를 반환한다.
 | 401 | `COMMON_UNAUTHORIZED` | Access Token이 없거나 만료되었거나 올바르지 않음 |
 | 403 | `COMMON_FORBIDDEN` | 로그인했지만 요청 대상에 대한 조회 또는 변경 권한이 없음 |
 | 404 | `COMMON_NOT_FOUND` | 경로에 지정한 ID에 해당하는 대상을 찾을 수 없음 |
-| 409 | `SETTLEMENT_PREPARATION_INVALID` | 정산 준비가 취소되거나 만료되어 미리볼 수 없음 |
+| 409 | `SETTLEMENT_PREPARATION_INVALID` | 정산 준비가 취소, 만료 또는 발행됐거나, 요청한 관리자가 시작한 준비가 아니거나 잠금 토큰이 다름 |
 
 #### 처리 규칙
 
-서버는 지출에 저장된 환율로 계산하며 새 환율을 적용하지 않는다.
+서버는 지출에 저장된 금액으로 계산하며 새 환율을 적용하지 않는다.
 미리보기만으로 서버는 정산서를 발행하거나 송금 관계를 확정 저장하지 않는다.
-서버는 계산 결과와 그 결과에 대응하는 대상 지출과 정산 방식을 발행 전 미리보기로 보존한다.
-발행 요청은 사용자가 확인한 미리보기를 식별한다.
-발행할 때 서버는 보존한 결과와 현재 준비 조건이 같은지 검증한다.
+서버는 요청받은 정산 방식을 준비 정산에 저장하고 계산 결과는 저장하지 않는다.
+다른 방식으로 다시 미리보기를 요청하면 서버는 저장한 방식을 새 방식으로 바꾼다.
 
 ### SETTLE-07 정산 확정과 발행
 
@@ -502,6 +520,18 @@ HTTP `200 OK`를 반환한다.
 | 필드 | 타입 | 필수 | 기본값 | 규칙 |
 | --- | --- | --- | --- | --- |
 | `X-Lock-Token` | String | 필수 | 없음 | 정산 준비 시작 응답의 `lockToken`. UUID 형식이며, 없거나 형식이 다르면 400. |
+
+##### Body
+
+Content-Type: `application/json`
+
+요청 필드: [MethodInput](#methodinput). 마지막으로 확인한 미리보기의 정산 방식을 보낸다.
+
+```json
+{
+  "settlementMethod": "KRW_UNIFIED"
+}
+```
 
 #### 성공 응답
 
@@ -558,7 +588,8 @@ HTTP `200 OK`를 반환한다.
 | 401 | `COMMON_UNAUTHORIZED` | Access Token이 없거나 만료되었거나 올바르지 않음 |
 | 403 | `COMMON_FORBIDDEN` | 로그인했지만 요청 대상에 대한 조회 또는 변경 권한이 없음 |
 | 404 | `COMMON_NOT_FOUND` | 경로에 지정한 ID에 해당하는 대상을 찾을 수 없음 |
-| 409 | `SETTLEMENT_PREPARATION_INVALID` | 준비가 만료되었거나 취소 또는 발행되어 확정할 수 없음 |
+| 409 | `SETTLEMENT_PREPARATION_INVALID` | 정산 준비가 취소, 만료 또는 발행됐거나, 요청한 관리자가 시작한 준비가 아니거나 잠금 토큰이 다름 |
+| 409 | `SETTLEMENT_PREVIEW_MISMATCH` | 미리보기를 하지 않았거나 요청한 정산 방식이 마지막 미리보기의 방식과 다름 |
 
 #### 처리 규칙
 
@@ -566,9 +597,9 @@ HTTP `200 OK`를 반환한다.
 서버는 포함 지출과 송금 관계를 한 번에 저장하며 일부만 저장하지 않는다.
 송금 관계가 없으면 서버는 `IN_PROGRESS`를 거치지 않고 정산을 `COMPLETED`로 저장하며, 응답의 `transfers`는 빈 배열이다([확정과 발행](../policy/settlement.md#확정과-발행)과 같은 규칙).
 같은 정산을 다시 확정해도 서버는 정산서나 송금 관계를 중복 생성하지 않는다.
-사용자가 확인한 보존 미리보기와 대상 지출, 정산 방식과 결과가 같을 때만 서버는 정산을 발행한다.
-결과가 다르면 서버는 다른 결과로 자동 발행하지 않는다.
-결과가 달라 발행하지 않으면 앱은 새 미리보기를 확인하게 한다.
+요청한 정산 방식이 마지막 미리보기의 방식과 같을 때만 서버는 이 정산에 잠긴 지출로 다시 계산해 발행한다.
+미리보기를 하지 않았거나 방식이 다르면 서버는 정산을 발행하지 않는다.
+발행을 거절받으면 앱은 새 미리보기를 확인하게 한다.
 
 ## 정산서 조회 API
 
@@ -758,7 +789,7 @@ HTTP `200 OK`를 반환한다.
 
 #### 설명
 
-지정한 여행 참여자의 정산서와 결제 상세 내역를 조회한다.
+지정한 여행 참여자의 정산서와 결제 상세 내역을 조회한다.
 
 #### 요청
 
@@ -943,7 +974,7 @@ HTTP `200 OK`를 반환한다.
 
 #### 설명
 
-내 공간에서 본인의 정산서와 허용된 계산에 사용한 지출 내역를 조회한다.
+내 공간에서 본인의 정산서와 허용된 계산에 사용한 지출 내역을 조회한다.
 
 #### 요청
 
@@ -1242,9 +1273,37 @@ FILTER 방식은 준비 요청을 받은 시점에 필터를 실행해 대상을
 | `settlementId` | String | 아니요 | 항상 | 정산 ID. 경로에 tripId가 있으면 그 여행의 정산이어야 한다. |
 | `settlementMethod` | String | 아니요 | 항상 | `KRW_UNIFIED`는 원화 통합 정산, `BY_CURRENCY`는 결제 통화별 정산이다. |
 | `expenseCount` | Integer | 아니요 | 항상 | 선택 지출 건수, 1 이상. |
-| `totals` | Array&lt;[CurrencyTotal](#currencytotal)&gt; | 아니요 | 항상 | 정산 통화별 합계. |
-| `balances` | Array&lt;[Balance](#balance)&gt; | 아니요 | 항상 | 참여자와 통화별 잔액. |
-| `transfers` | Array&lt;[TransferPreview](#transferpreview)&gt; | 아니요 | 항상 | 미리보기 송금 관계. 0원 관계는 제외. |
+| `totals` | Array&lt;[PreviewTotal](#previewtotal)&gt; | 아니요 | 항상 | 정산 통화별 합계. `KRW`, `JPY`, `USD`, `EUR`, `CNY` 순이다. |
+| `balances` | Array&lt;[PreviewBalance](#previewbalance)&gt; | 아니요 | 항상 | 선택 지출의 결제자이거나 부담자인 참여자의 통화별 잔액. 통화별 정산이면 그 통화로 결제한 지출의 결제자이거나 부담자만 담는다. 잔액이 0이어도 담는다. `tripMemberId` 오름차순이고, 같은 참여자는 `KRW`, `JPY`, `USD`, `EUR`, `CNY` 순이다. |
+| `transfers` | Array&lt;[TransferPreview](#transferpreview)&gt; | 아니요 | 항상 | 미리보기 송금 관계. 0원 관계는 제외. `KRW`, `JPY`, `USD`, `EUR`, `CNY` 순이다. |
+
+### PreviewTotal
+
+| 필드 | 타입 | nullable | 포함 조건 | 설명 |
+| --- | --- | --- | --- | --- |
+| `currency` | String | 아니요 | 항상 | `KRW`, `JPY`, `USD`, `EUR`, `CNY` 중 하나. |
+| `amount` | String | 아니요 | 항상 | 그 통화의 총액. 소수점 이하 2자리 문자열로 전달한다. |
+| `expenseCount` | Integer | 아니요 | 항상 | 그 통화 합계에 들어간 선택 지출 건수, 1 이상. |
+| `amountKrw` | String | 아니요 | 항상 | 그 통화 합계에 들어간 선택 지출에 저장된 원화 환산액의 합계. 소수점 이하 2자리 문자열로 전달한다. |
+
+### PreviewBalance
+
+| 필드 | 타입 | nullable | 포함 조건 | 설명 |
+| --- | --- | --- | --- | --- |
+| `tripMemberId` | String | 아니요 | 항상 | 여행별 참여자 ID. 회원과 비로그인 참여자를 구분하는 ID다. |
+| `currency` | String | 아니요 | 항상 | `KRW`, `JPY`, `USD`, `EUR`, `CNY` 중 하나. |
+| `paidAmount` | String | 아니요 | 항상 | 그 참여자의 결제 합계. 소수점 이하 2자리 문자열로 전달한다. |
+| `shareAmount` | String | 아니요 | 항상 | 그 참여자의 부담 합계. 소수점 이하 2자리 문자열로 전달한다. |
+| `balance` | String | 아니요 | 항상 | 결제액에서 부담액을 뺀 정산 잔액. 받을 돈은 양수, 보낼 돈은 음수이며 계좌 잔고를 뜻하지 않는다. 소수점 이하 2자리 문자열로 전달한다. |
+| `shareDetails` | Array&lt;[ShareDetail](#sharedetail)&gt; | 아니요 | `KRW_UNIFIED`일 때 | 결제 통화별 부담액과 원화 부담액. 결제 통화 부담액이 0보다 큰 통화만 담는다. 담을 통화가 없으면 빈 배열이다. `KRW`, `JPY`, `USD`, `EUR`, `CNY` 순이다. |
+
+### ShareDetail
+
+| 필드 | 타입 | nullable | 포함 조건 | 설명 |
+| --- | --- | --- | --- | --- |
+| `currency` | String | 아니요 | 항상 | `KRW`, `JPY`, `USD`, `EUR`, `CNY` 중 하나. |
+| `shareAmount` | String | 아니요 | 항상 | 그 통화의 부담 합계. 소수점 이하 2자리 문자열로 전달한다. |
+| `shareAmountKrw` | String | 아니요 | 항상 | 그 통화로 결제한 지출의 원화 부담액 합계. 소수점 이하 2자리 문자열로 전달한다. |
 
 ### CurrencyTotal
 
@@ -1379,5 +1438,6 @@ FILTER 방식은 준비 요청을 받은 시점에 필터를 실행해 대상을
 | 401 | `COMMON_UNAUTHORIZED` | Access Token이 없거나 만료되었거나 올바르지 않음 |
 | 409 | `SETTLEMENT_CANCELLATION_NOT_ALLOWED` | 이미 수령 확인이 있거나 취소 가능한 정산 상태가 아님 |
 | 409 | `SETTLEMENT_EXPENSE_UNAVAILABLE` | 선택한 지출 중 한 건 이상이 수정 중이거나 다른 정산에 포함돼 있거나, 없거나 삭제됐거나 이 여행의 지출이 아님 |
-| 409 | `SETTLEMENT_PREPARATION_INVALID` | 준비가 만료되었거나 취소 또는 발행되어 확정할 수 없음 |
+| 409 | `SETTLEMENT_PREPARATION_INVALID` | 정산 준비가 취소, 만료 또는 발행됐거나, 요청한 관리자가 시작한 준비가 아니거나 잠금 토큰이 다름 |
+| 409 | `SETTLEMENT_PREVIEW_MISMATCH` | 미리보기를 하지 않았거나 요청한 정산 방식이 마지막 미리보기의 방식과 다름 |
 | 409 | `SETTLEMENT_RECEIPT_NOT_ALLOWED` | 현재 정산 상태 또는 탈퇴하거나 여행을 나간 수령인의 관계로 수령 확인할 수 없음 |
