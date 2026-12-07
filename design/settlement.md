@@ -53,7 +53,7 @@ sequenceDiagram
     Server->>DB: 미삭제 DRAFT, 토큰과 미만료 조건으로 만료 시각 연장
     Server-->>App: 연장 결과
     App->>Server: DELETE /api/v1/trips/{tripId}/settlements/{settlementId}/preparation
-    Server->>DB: 정산 행 SELECT FOR UPDATE
+    Server->>DB: 정산 행 SELECT FOR NO KEY UPDATE
     Server->>DB: 지출 점유 해제와 deleted_at 기록
     Server-->>App: 준비 종료
 ```
@@ -133,6 +133,8 @@ RETURNING id, preparation_lock_expires_at;
 - 서버는 점유 UPDATE가 반환한 지출 수를 중복을 제거한 선택 지출 수와 비교한다.
 - 서버는 `:now`와 `:expires_at`을 앱의 입력이 아니라 서버 시각으로 계산한다.
 - 정산 준비 시작은 점유 UPDATE 직전에 서버 시각을 한 번 구하고, 행 잠금을 기다린 뒤에는 바뀐 행으로 조건만 다시 판단한다.
+- 서버가 정산 행을 `FOR NO KEY UPDATE`로 잠그면 같은 정산 행을 잠그려는 다른 요청은 앞선 트랜잭션이 끝날 때까지 기다린다.
+- `FOR NO KEY UPDATE`는 정산을 가리키는 외래 키 확인(`FOR KEY SHARE`)을 막지 않는다.
 - 준비 연장, 준비 취소와 만료 정리는 정산 행을 잠근 뒤의 서버 시각으로 판단한다. 근거: [Issue #97 논의 결과](https://github.com/JECT-Study/Billit-5th-Docs/issues/97)
 - 서버는 활성 정산의 조회, 이어받기, 연장과 발행에 `deleted_at IS NULL` 조건을 직접 쓴다. 전역 필터가 자동으로 제외한다고 가정하지 않는다.
 
@@ -223,7 +225,7 @@ sequenceDiagram
     App->>Server: 수정 잠금 획득 요청
     Server->>DB: 조건부 UPDATE expense
     DB-->>Server: 정산 점유가 있어 0건 갱신
-    Server->>DB: 점유한 정산 SELECT FOR UPDATE
+    Server->>DB: 점유한 정산 SELECT FOR NO KEY UPDATE
     alt 미삭제 DRAFT이며 만료됨
         Server->>DB: 지출 settlement_id 해제
         Server->>DB: DRAFT의 deleted_at과 updated_at 기록
@@ -255,7 +257,7 @@ FROM settlement
 WHERE id = :settlement_id
   AND trip_id = :trip_id
   AND deleted_at IS NULL
-FOR UPDATE;
+FOR NO KEY UPDATE;
 ```
 
 서버는 아래 쿼리를 정산 행 잠금과 같은 트랜잭션에서 실행한다.
@@ -374,7 +376,7 @@ sequenceDiagram
     App->>Server: POST /api/v1/trips/{tripId}/settlements/{settlementId}/previews
     Server->>DB: BEGIN
     Server->>Server: 관리자 권한 검증
-    Server->>DB: 정산 행 SELECT FOR UPDATE
+    Server->>DB: 정산 행 SELECT FOR NO KEY UPDATE
     Server->>Server: 상태, 준비 소유권, 토큰과 만료 검증
     Server->>DB: 점유한 지출과 부담액 조회
     Server->>Server: 잔액과 송금 관계 계산
@@ -395,7 +397,7 @@ sequenceDiagram
     App->>Server: POST /api/v1/trips/{tripId}/settlements/{settlementId}/confirm
     Server->>DB: BEGIN
     Server->>Server: 관리자 권한 검증
-    Server->>DB: 정산 행 SELECT FOR UPDATE
+    Server->>DB: 정산 행 SELECT FOR NO KEY UPDATE
     Server->>Server: 상태, 준비 소유권, 토큰, 만료와 정산 방식 일치 검증
     Server->>DB: 점유한 지출과 부담액 조회
     Server->>Server: 잔액과 송금 관계 다시 계산
