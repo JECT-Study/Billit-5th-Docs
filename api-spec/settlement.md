@@ -39,6 +39,7 @@
   - [SettlementDetail](#settlementdetail)
   - [Transfer](#transfer)
   - [SettlementSummary](#settlementsummary)
+  - [SettlementParticipant](#settlementparticipant)
   - [Statement](#statement)
   - [StatementExpense](#statementexpense)
   - [StatementSummary](#statementsummary)
@@ -666,7 +667,8 @@ HTTP `200 OK`를 반환한다.
           "currency": "KRW",
           "amount": "12000.00"
         }
-      ]
+      ],
+      "mySendTotals": []
     }
   ],
   "page": {
@@ -691,8 +693,12 @@ HTTP `200 OK`를 반환한다.
 
 #### 처리 규칙
 
+서버는 우선 발행 시각(`createdAt`) 내림차순으로 반환하며, 발행 시각이 같으면 정산 ID 내림차순으로 정한다.
+페이지 적용과 마지막 페이지를 넘는 요청의 응답은 [Page](common.md#page)를 따른다.
 서버는 발행 전 준비 상태인 정산을 이 목록에서 뺀다.
 발행 후 취소한 정산은 정산취소 필터로 조회한다.
+`status` 필터는 요청자의 송금과 수령 확인 여부가 아니라 정산 상태를 기준으로 적용한다.
+`mySendTotals`는 요청자가 송금인인 송금만 합산한다.
 
 ### SETTLE-09 발행 정산 상세
 
@@ -781,6 +787,7 @@ HTTP `200 OK`를 반환한다.
 기록을 삭제했으면 서버는 그 항목과 총 송금액을 응답에서 숨긴다.
 기록을 삭제했으면 앱은 일부 기록이 삭제됐다고 안내한다.
 조회해도 서버는 수령 확인 상태를 바꾸지 않는다.
+발행 전 준비 상태이거나 삭제한 정산을 요청하면 서버는 `404`로 응답한다.
 
 ### SETTLE-10 참여자별 정산서
 
@@ -822,6 +829,7 @@ HTTP `200 OK`를 반환한다.
   "data": {
     "settlementId": "settlement-example-a",
     "tripId": "trip-example-a",
+    "tripName": "도쿄 우정 여행",
     "status": "IN_PROGRESS",
     "settlementMethod": "KRW_UNIFIED",
     "expenseCount": 1,
@@ -833,6 +841,18 @@ HTTP `200 OK`를 반환한다.
       }
     ],
     "tripMemberId": "participant-example-a",
+    "participants": [
+      {
+        "tripMemberId": "participant-example-a",
+        "tripNickname": "민지",
+        "participantStatus": "MEMBER"
+      },
+      {
+        "tripMemberId": "participant-example-b",
+        "tripNickname": "지훈",
+        "participantStatus": "MEMBER"
+      }
+    ],
     "balances": [
       {
         "tripMemberId": "participant-example-a",
@@ -856,12 +876,15 @@ HTTP `200 OK`를 반환한다.
     "expenses": [
       {
         "expenseId": "expense-example-a",
+        "name": "저녁 식사",
         "paidDate": "2026-11-05",
         "paymentMethod": "CARD",
         "currency": "KRW",
         "exchangeRate": "1.00",
         "amount": "12000.00",
-        "shareAmount": "6000.00"
+        "shareAmount": "6000.00",
+        "amountKrw": "12000.00",
+        "shareAmountKrw": "6000.00"
       }
     ]
   }
@@ -883,6 +906,10 @@ HTTP `200 OK`를 반환한다.
 
 회원은 비로그인 참여자의 정산서도 조회할 수 있다.
 서버는 결제 상세를 결제 날짜 오름차순으로 반환하며 적용 환율을 쓴다.
+결제 날짜가 같으면 서버는 우선 지출 ID 오름차순으로 반환한다.
+`expenses`에는 정산에 포함한 지출 전체를 담으며, 정산서 참여자가 부담하지 않은 지출의 부담액은 0이다.
+정산에 포함한 지출의 결제자와 부담자가 아닌 `tripMemberId`를 요청하면 서버는 `404`로 응답한다.
+서버는 탈퇴한 회원의 정산서를 다른 참여자에게 반환하지 않고 `404`로 응답한다([회원 탈퇴 정책](../policy/user.md#공동-기록과-미완료-정산)과 같은 규칙).
 
 ### SETTLE-11 내 정산 목록
 
@@ -929,6 +956,9 @@ HTTP `200 OK`를 반환한다.
     {
       "settlementId": "settlement-example-a",
       "tripId": "trip-example-a",
+      "tripName": "도쿄 우정 여행",
+      "tripStartDate": "2026-11-01",
+      "tripEndDate": "2026-11-04",
       "status": "IN_PROGRESS",
       "settlementMethod": "KRW_UNIFIED",
       "expenseCount": 1,
@@ -939,7 +969,8 @@ HTTP `200 OK`를 반환한다.
           "amount": "12000.00"
         }
       ],
-      "tripMemberId": "participant-example-a"
+      "tripMemberId": "participant-example-a",
+      "mySendTotals": []
     }
   ],
   "page": {
@@ -962,7 +993,11 @@ HTTP `200 OK`를 반환한다.
 
 #### 처리 규칙
 
+서버는 우선 발행 시각(`createdAt`) 내림차순으로 반환하며, 발행 시각이 같으면 정산 ID 내림차순으로 정한다.
+페이지 적용과 마지막 페이지를 넘는 요청의 응답은 [Page](common.md#page)를 따른다.
 요청자가 관리자여도 서버는 다른 사람의 정산서를 내 목록에 넣지 않는다.
+서버는 요청자가 포함 지출의 결제자나 부담자인 발행 정산을 반환하며, 잔액이 0이고 송금이 없는 정산도 포함한다.
+`status` 필터는 요청자의 송금과 수령 확인 여부가 아니라 정산 상태를 기준으로 적용한다.
 여행 접근이 차단된 뒤에도 서버는 정책상 유지하는 내역을 반환한다.
 관리자가 탈퇴한 뒤에도 서버는 본인 정산서를 내 정산 내역에 반환한다.
 여행을 나간 회원에게도 서버는 자신이 포함된 정산이 발행되면 정산 시점과 관계없이 반환한다([나가기와 기록 유지](../policy/trip.md#나가기와-기록-유지)와 같은 규칙).
@@ -1005,6 +1040,7 @@ HTTP `200 OK`를 반환한다.
   "data": {
     "settlementId": "settlement-example-a",
     "tripId": "trip-example-a",
+    "tripName": "도쿄 우정 여행",
     "status": "IN_PROGRESS",
     "settlementMethod": "KRW_UNIFIED",
     "expenseCount": 1,
@@ -1016,6 +1052,18 @@ HTTP `200 OK`를 반환한다.
       }
     ],
     "tripMemberId": "participant-example-a",
+    "participants": [
+      {
+        "tripMemberId": "participant-example-a",
+        "tripNickname": "민지",
+        "participantStatus": "MEMBER"
+      },
+      {
+        "tripMemberId": "participant-example-b",
+        "tripNickname": "지훈",
+        "participantStatus": "MEMBER"
+      }
+    ],
     "balances": [
       {
         "tripMemberId": "participant-example-a",
@@ -1039,12 +1087,15 @@ HTTP `200 OK`를 반환한다.
     "expenses": [
       {
         "expenseId": "expense-example-a",
+        "name": "저녁 식사",
         "paidDate": "2026-11-05",
         "paymentMethod": "CARD",
         "currency": "KRW",
         "exchangeRate": "1.00",
         "amount": "12000.00",
-        "shareAmount": "6000.00"
+        "shareAmount": "6000.00",
+        "amountKrw": "12000.00",
+        "shareAmountKrw": "6000.00"
       }
     ]
   }
@@ -1064,6 +1115,8 @@ HTTP `200 OK`를 반환한다.
 #### 처리 규칙
 
 서버는 여행 상세 접근 권한과 별개로 본인 정산서의 보존과 접근 권한을 검증한다.
+요청자가 결제자나 부담자가 아닌 정산, 발행 전 준비 상태이거나 삭제한 정산을 요청하면 서버는 `404`로 응답한다.
+`expenses`의 범위와 정렬은 [SETTLE-10](#settle-10-참여자별-정산서)과 같다.
 관리자가 탈퇴한 뒤에도 회원은 기존 여행명, 필요한 송금 관계와 금액을 조회하고 본인이 수령인인 관계의 수령을 확인할 수 있다.
 서버는 탈퇴 회원 기록의 삭제 정책을 똑같이 적용한다.
 여행을 나간 회원도 자신이 포함된 정산이 발행되면 정산 시점과 관계없이 조회할 수 있다([나가기와 기록 유지](../policy/trip.md#나가기와-기록-유지)와 같은 규칙).
@@ -1371,6 +1424,15 @@ FILTER 방식은 준비 요청을 받은 시점에 필터를 실행해 대상을
 | `expenseCount` | Integer | 아니요 | 항상 | 포함 지출 건수. |
 | `createdAt` | String | 아니요 | 항상 | ISO 8601 UTC. 정산 확정과 발행 시각. |
 | `totals` | Array&lt;[CurrencyTotal](#currencytotal)&gt; | 아니요 | 항상 | 통화별 총액. |
+| `mySendTotals` | Array&lt;[CurrencyTotal](#currencytotal)&gt; | 예 | 항상 | 요청자가 보내야 할 송금 총액. 요청자가 송금인인 송금을 통화별로 합산하며, 수령 확인이 끝난 송금도 포함한다. 받을 금액과 상계하지 않는다. 보낼 송금이 없으면 빈 배열, 일부 기록을 삭제해 총 송금액을 숨기면 null. |
+
+### SettlementParticipant
+
+| 필드 | 타입 | nullable | 포함 조건 | 설명 |
+| --- | --- | --- | --- | --- |
+| `tripMemberId` | String | 아니요 | 항상 | 여행별 참여자 ID. |
+| `tripNickname` | String | 아니요 | 항상 | 여행방 닉네임. 나간 회원은 나가기 전에 쓰던 닉네임, 탈퇴 회원은 서버가 만든 '탈퇴한 사용자 N'이다. 이름을 식별자로 사용하지 않는다. |
+| `participantStatus` | String | 아니요 | 항상 | [여행 참여자](trip.md#participant)의 `participantStatus`와 같은 값. `MEMBER`, `GUEST`, `LEFT`, `WITHDRAWN` 중 하나. |
 
 ### Statement
 
@@ -1378,14 +1440,16 @@ FILTER 방식은 준비 요청을 받은 시점에 필터를 실행해 대상을
 | --- | --- | --- | --- | --- |
 | `settlementId` | String | 아니요 | 항상 | 정산 ID. 경로에 tripId가 있으면 그 여행의 정산이어야 한다. |
 | `tripId` | String | 아니요 | 항상 | 여행 ID. 문자열로 전달한다. |
+| `tripName` | String | 아니요 | 항상 | 여행 이름. |
 | `status` | String | 아니요 | 항상 | `IN_PROGRESS`, `COMPLETED`, 발행 후 취소 상태인 `CANCELED`를 반환한다. |
 | `settlementMethod` | String | 아니요 | 항상 | `KRW_UNIFIED`는 원화 통합 정산, `BY_CURRENCY`는 결제 통화별 정산이다. |
 | `expenseCount` | Integer | 아니요 | 항상 | 포함 지출 건수. |
 | `createdAt` | String | 아니요 | 항상 | ISO 8601 UTC. 정산 확정과 발행 시각. |
-| `totals` | Array&lt;[CurrencyTotal](#currencytotal)&gt; | 아니요 | 항상 | 통화별 총액. |
+| `totals` | Array&lt;[CurrencyTotal](#currencytotal)&gt; | 아니요 | 항상 | 통화별 총액. `KRW`, `JPY`, `USD`, `EUR`, `CNY` 순이다. 원화 통합이면 `KRW` 하나만 담는다. |
 | `tripMemberId` | String | 아니요 | 항상 | 여행별 참여자 ID. 회원과 비로그인 참여자를 구분하는 ID다. |
-| `balances` | Array&lt;[Balance](#balance)&gt; | 아니요 | 항상 | 그 참여자의 결제액과 부담액, 잔액. |
-| `transfers` | Array&lt;[Transfer](#transfer)&gt; | 아니요 | 항상 | 그 참여자가 보내거나 받는 관계. |
+| `participants` | Array&lt;[SettlementParticipant](#settlementparticipant)&gt; | 아니요 | 항상 | 정산서 참여자와 `transfers`의 송금인, 수령인. |
+| `balances` | Array&lt;[Balance](#balance)&gt; | 아니요 | 항상 | 그 참여자의 결제액과 부담액, 잔액. `KRW`, `JPY`, `USD`, `EUR`, `CNY` 순이다. |
+| `transfers` | Array&lt;[Transfer](#transfer)&gt; | 아니요 | 항상 | 그 참여자가 보내거나 받는 관계. `KRW`, `JPY`, `USD`, `EUR`, `CNY` 순이고, 같은 통화 안에서는 정산을 확정할 때 계산한 순서다. |
 | `expenses` | Array&lt;[StatementExpense](#statementexpense)&gt; | 아니요 | 항상 | 결제 날짜 오름차순, 동률은 지출 ID 순. |
 
 ### StatementExpense
@@ -1393,12 +1457,15 @@ FILTER 방식은 준비 요청을 받은 시점에 필터를 실행해 대상을
 | 필드 | 타입 | nullable | 포함 조건 | 설명 |
 | --- | --- | --- | --- | --- |
 | `expenseId` | String | 아니요 | 항상 | 지출 ID. 경로에 tripId가 있으면 그 여행에 속한 지출이어야 한다. |
+| `name` | String | 아니요 | 항상 | 지출명. |
 | `paidDate` | String | 아니요 | 항상 | YYYY-MM-DD. 결제 날짜, 오름차순. |
 | `paymentMethod` | String | 아니요 | 항상 | `CARD`는 일반 카드, `CASH`는 현금, `TRAVEL_CARD`는 트래블 카드다. |
 | `currency` | String | 아니요 | 항상 | `KRW`, `JPY`, `USD`, `EUR`, `CNY` 중 하나. |
 | `exchangeRate` | String | 아니요 | 항상 | 저장 당시 환율. 소수점 이하 2자리 문자열로 전달한다. |
 | `amount` | String | 아니요 | 항상 | 지출 총액. 소수점 이하 2자리 문자열로 전달한다. |
 | `shareAmount` | String | 아니요 | 항상 | 그 정산서 참여자의 부담액. 소수점 이하 2자리 문자열로 전달한다. |
+| `amountKrw` | String | 아니요 | 항상 | 저장 당시 환율로 계산한 지출 총액의 원화 환산액. 소수점 이하 2자리 문자열로 전달한다. |
+| `shareAmountKrw` | String | 아니요 | 항상 | 그 정산서 참여자의 원화 부담액. 소수점 이하 2자리 문자열로 전달한다. |
 
 ### StatementSummary
 
@@ -1406,12 +1473,16 @@ FILTER 방식은 준비 요청을 받은 시점에 필터를 실행해 대상을
 | --- | --- | --- | --- | --- |
 | `settlementId` | String | 아니요 | 항상 | 정산 ID. 경로에 tripId가 있으면 그 여행의 정산이어야 한다. |
 | `tripId` | String | 아니요 | 항상 | 여행 ID. 문자열로 전달한다. |
+| `tripName` | String | 아니요 | 항상 | 여행 이름. |
+| `tripStartDate` | String | 아니요 | 항상 | YYYY-MM-DD. 여행 시작일. |
+| `tripEndDate` | String | 아니요 | 항상 | YYYY-MM-DD. 여행 종료일. |
 | `status` | String | 아니요 | 항상 | `IN_PROGRESS`, `COMPLETED`, 발행 후 취소 상태인 `CANCELED`를 반환한다. |
 | `settlementMethod` | String | 아니요 | 항상 | `KRW_UNIFIED`는 원화 통합 정산, `BY_CURRENCY`는 결제 통화별 정산이다. |
 | `expenseCount` | Integer | 아니요 | 항상 | 포함 지출 건수. |
 | `createdAt` | String | 아니요 | 항상 | ISO 8601 UTC. 정산 확정과 발행 시각. |
 | `totals` | Array&lt;[CurrencyTotal](#currencytotal)&gt; | 아니요 | 항상 | 통화별 총액. |
 | `tripMemberId` | String | 아니요 | 항상 | 여행별 참여자 ID. 회원과 비로그인 참여자를 구분하는 ID다. |
+| `mySendTotals` | Array&lt;[CurrencyTotal](#currencytotal)&gt; | 예 | 항상 | 요청자가 보내야 할 송금 총액. 요청자가 송금인인 송금을 통화별로 합산하며, 수령 확인이 끝난 송금도 포함한다. 받을 금액과 상계하지 않는다. 보낼 송금이 없으면 빈 배열, 일부 기록을 삭제해 총 송금액을 숨기면 null. |
 
 ### ReceiptConfirmation
 
