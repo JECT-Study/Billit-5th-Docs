@@ -33,6 +33,7 @@
   - [PreviewTotal](#previewtotal)
   - [PreviewBalance](#previewbalance)
   - [ShareDetail](#sharedetail)
+  - [PreviewExpense](#previewexpense)
   - [CurrencyTotal](#currencytotal)
   - [Balance](#balance)
   - [TransferPreview](#transferpreview)
@@ -446,6 +447,17 @@ HTTP `200 OK`를 반환한다.
             "shareAmount": "6000.00",
             "shareAmountKrw": "6000.00"
           }
+        ],
+        "expenses": [
+          {
+            "expenseId": "expense-example-a",
+            "name": "저녁 식사",
+            "paidDate": "2026-11-05",
+            "currency": "KRW",
+            "shareAmount": "6000.00",
+            "shareAmountKrw": "6000.00",
+            "payerTripMemberId": "participant-example-a"
+          }
         ]
       },
       {
@@ -459,6 +471,17 @@ HTTP `200 OK`를 반환한다.
             "currency": "KRW",
             "shareAmount": "6000.00",
             "shareAmountKrw": "6000.00"
+          }
+        ],
+        "expenses": [
+          {
+            "expenseId": "expense-example-a",
+            "name": "저녁 식사",
+            "paidDate": "2026-11-05",
+            "currency": "KRW",
+            "shareAmount": "6000.00",
+            "shareAmountKrw": "6000.00",
+            "payerTripMemberId": "participant-example-a"
           }
         ]
       }
@@ -884,7 +907,8 @@ HTTP `200 OK`를 반환한다.
         "amount": "12000.00",
         "shareAmount": "6000.00",
         "amountKrw": "12000.00",
-        "shareAmountKrw": "6000.00"
+        "shareAmountKrw": "6000.00",
+        "payerTripMemberId": "participant-example-a"
       }
     ]
   }
@@ -1096,7 +1120,8 @@ HTTP `200 OK`를 반환한다.
         "amount": "12000.00",
         "shareAmount": "6000.00",
         "amountKrw": "12000.00",
-        "shareAmountKrw": "6000.00"
+        "shareAmountKrw": "6000.00",
+        "payerTripMemberId": "participant-example-a"
       }
     ]
   }
@@ -1356,6 +1381,7 @@ FILTER 방식은 준비 요청을 받은 시점에 필터를 실행해 대상을
 | `shareAmount` | String | 아니요 | 항상 | 그 참여자의 부담 합계. 소수점 이하 2자리 문자열로 전달한다. |
 | `balance` | String | 아니요 | 항상 | 결제액에서 부담액을 뺀 정산 잔액. 받을 돈은 양수, 보낼 돈은 음수이며 계좌 잔고를 뜻하지 않는다. 소수점 이하 2자리 문자열로 전달한다. |
 | `shareDetails` | Array&lt;[ShareDetail](#sharedetail)&gt; | 아니요 | `KRW_UNIFIED`일 때 | 결제 통화별 부담액과 원화 부담액. 결제 통화 부담액이 0보다 큰 통화만 담는다. 담을 통화가 없으면 빈 배열이다. `KRW`, `JPY`, `USD`, `EUR`, `CNY` 순이다. |
+| `expenses` | Array&lt;[PreviewExpense](#previewexpense)&gt; | 아니요 | 항상 | 선택 지출 전체와 그 참여자의 지출별 부담액. 통화별 정산이어도 모든 결제 통화의 지출을 담는다. 그 참여자가 부담하지 않은 지출의 부담액은 0이다. 결제 날짜 오름차순, 동률은 지출 ID 순. |
 
 ### ShareDetail
 
@@ -1364,6 +1390,18 @@ FILTER 방식은 준비 요청을 받은 시점에 필터를 실행해 대상을
 | `currency` | String | 아니요 | 항상 | `KRW`, `JPY`, `USD`, `EUR`, `CNY` 중 하나. |
 | `shareAmount` | String | 아니요 | 항상 | 그 통화의 부담 합계. 소수점 이하 2자리 문자열로 전달한다. |
 | `shareAmountKrw` | String | 아니요 | 항상 | 그 통화로 결제한 지출의 원화 부담액 합계. 소수점 이하 2자리 문자열로 전달한다. |
+
+### PreviewExpense
+
+| 필드 | 타입 | nullable | 포함 조건 | 설명 |
+| --- | --- | --- | --- | --- |
+| `expenseId` | String | 아니요 | 항상 | 지출 ID. 경로에 tripId가 있으면 그 여행에 속한 지출이어야 한다. |
+| `name` | String | 아니요 | 항상 | 지출명. |
+| `paidDate` | String | 아니요 | 항상 | YYYY-MM-DD. 결제 날짜. |
+| `currency` | String | 아니요 | 항상 | 결제 통화. `KRW`, `JPY`, `USD`, `EUR`, `CNY` 중 하나. |
+| `shareAmount` | String | 아니요 | 항상 | 그 참여자의 결제 통화 부담액. 소수점 이하 2자리 문자열로 전달한다. |
+| `shareAmountKrw` | String | 아니요 | 항상 | 그 참여자의 원화 부담액. 소수점 이하 2자리 문자열로 전달한다. |
+| `payerTripMemberId` | String | 아니요 | 항상 | 결제자의 여행 참여자 ID. |
 
 ### CurrencyTotal
 
@@ -1451,7 +1489,7 @@ FILTER 방식은 준비 요청을 받은 시점에 필터를 실행해 대상을
 | `createdAt` | String | 아니요 | 항상 | ISO 8601 UTC. 정산 확정과 발행 시각. |
 | `totals` | Array&lt;[CurrencyTotal](#currencytotal)&gt; | 아니요 | 항상 | 통화별 총액. `KRW`, `JPY`, `USD`, `EUR`, `CNY` 순이다. 원화 통합이면 `KRW` 하나만 담는다. |
 | `tripMemberId` | String | 아니요 | 항상 | 여행별 참여자 ID. 회원과 비로그인 참여자를 구분하는 ID다. |
-| `participants` | Array&lt;[SettlementParticipant](#settlementparticipant)&gt; | 아니요 | 항상 | 정산서 참여자와 `transfers`의 송금인, 수령인. |
+| `participants` | Array&lt;[SettlementParticipant](#settlementparticipant)&gt; | 아니요 | 항상 | 정산서 참여자, `transfers`의 송금인과 수령인, `expenses`의 결제자. 여행 참여자 ID 오름차순. |
 | `balances` | Array&lt;[Balance](#balance)&gt; | 아니요 | 항상 | 그 참여자의 결제액과 부담액, 잔액. `KRW`, `JPY`, `USD`, `EUR`, `CNY` 순이다. |
 | `transfers` | Array&lt;[Transfer](#transfer)&gt; | 아니요 | 항상 | 그 참여자가 보내거나 받는 관계. `KRW`, `JPY`, `USD`, `EUR`, `CNY` 순이고, 같은 통화 안에서는 정산을 확정할 때 계산한 순서다. |
 | `expenses` | Array&lt;[StatementExpense](#statementexpense)&gt; | 아니요 | 항상 | 결제 날짜 오름차순, 동률은 지출 ID 순. |
@@ -1470,6 +1508,7 @@ FILTER 방식은 준비 요청을 받은 시점에 필터를 실행해 대상을
 | `shareAmount` | String | 아니요 | 항상 | 그 정산서 참여자의 부담액. 소수점 이하 2자리 문자열로 전달한다. |
 | `amountKrw` | String | 아니요 | 항상 | 저장 당시 환율로 계산한 지출 총액의 원화 환산액. 소수점 이하 2자리 문자열로 전달한다. |
 | `shareAmountKrw` | String | 아니요 | 항상 | 그 정산서 참여자의 원화 부담액. 소수점 이하 2자리 문자열로 전달한다. |
+| `payerTripMemberId` | String | 아니요 | 항상 | 결제자의 여행 참여자 ID. |
 
 ### StatementSummary
 
