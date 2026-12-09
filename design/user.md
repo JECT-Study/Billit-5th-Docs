@@ -14,34 +14,116 @@
 | `member.social_provider_user_id` | `VARCHAR(255)` | NULL | 제공자 내부 사용자 ID. NULL이면 탈퇴 처리로 지운 회원임 |
 | `member.nickname` | `VARCHAR(10)` | NULL | 계정 닉네임. NULL이면 가입 중이거나 탈퇴 회원임 |
 | `member.status` | `member_status` | NOT NULL | 회원 상태. `PENDING`, `ACTIVE`, `WITHDRAWN` 중 하나 |
+| `member.withdrawn_at` | `TIMESTAMPTZ` | NULL | 탈퇴 시각. NULL이면 탈퇴하지 않은 회원임 |
+| `withdrawal_reason.withdrawal_id` | `UUID` | NOT NULL | 한 번의 탈퇴에서 고른 사유 행을 묶는 임의 값 |
+| `withdrawal_reason.reason` | `withdrawal_reason_type` | NOT NULL | 탈퇴 사유. `SETTLEMENT_DONE`, `NO_CURRENCY`, `NO_FEATURE`, `OTHER_SERVICE`, `ETC` 중 하나 |
+| `withdrawal_reason.other_reason_text` | `VARCHAR(255)` | NULL | `기타` 사유의 입력 내용. NULL이면 입력하지 않음 |
+| `withdrawal_reason.created_at` | `TIMESTAMPTZ` | NOT NULL | 탈퇴 시각 |
 
 - `member`에는 `UNIQUE (social_provider, social_provider_user_id)` 제약을 둔다. `social_provider_user_id`가 NULL인 행끼리는 중복을 허용한다.
 - 서버는 계정 닉네임의 중복을 허용한다. 여행에서는 [여행방 닉네임](../policy/trip.md#여행방-닉네임)을 쓴다.
 - `member`에는 이름과 나이 컬럼을 두지 않는다. 가입할 때 이름과 나이를 입력받지 않는다([가입 입력 항목](../policy/user.md#가입-입력-항목)).
-- 서버는 탈퇴 사유를 회원 ID 없이 `withdrawal_reason` 테이블에 저장한다.
+- `withdrawal_reason`에는 회원 ID, 여행 ID와 같이 탈퇴 회원을 찾을 수 있는 값을 두지 않는다.
+- 서버는 `withdrawal_id`를 탈퇴할 때마다 임의로 만들고, 회원 ID나 탈퇴 시각에서 만들지 않는다.
+- 회원이 사유를 여러 개 고르면 서버는 사유마다 한 행을 저장하고 같은 `withdrawal_id`를 넣는다. 탈퇴 건수는 `withdrawal_id`의 개수로 센다.
+- `other_reason_text`는 `reason = ETC`인 행에만 값이 있다.
 
 ## 처리 흐름
 
-다음 표는 회원이 탈퇴할 때 서버가 데이터를 처리하는 방식이다.
+다음은 회원 탈퇴 요청의 호출 순서다.
 
-| 대상 | 처리 |
-| --- | --- |
-| 소셜 식별값, 계정 닉네임 | 탈퇴 즉시 지움 |
-| 여행방 닉네임(`trip_member.trip_nickname`) | 탈퇴 즉시 비움 |
-| 회원 행 | 지우지 않고 `WITHDRAWN`으로 바꿈 |
-| Apple Refresh Token | Apple 로그인 회원이면 탈퇴 즉시 Apple에 해지를 요청함 |
-| 송금 관계와 금액 | 계정과 연결을 끊은 별도 기록으로 남김 |
-| 탈퇴 사유 | 회원 ID 없이 `withdrawal_reason`에 저장함 |
+```mermaid
+sequenceDiagram
+    autonumber
+    participant App as 앱
+    participant Server as 서버
+    participant DB as DB
+    participant Apple as Apple
 
+    App->>Server: POST /api/v1/me/withdrawal
+    Server->>DB: BEGIN
+    Server->>DB: 관련 정산 행 SELECT FOR NO KEY UPDATE
+    Server->>DB: 탈퇴 즉시 바꾸는 행 변경
+    alt 변경 성공
+        Server->>DB: COMMIT
+        Server-->>App: 204 No Content
+        opt Apple 로그인 회원
+            Server->>Apple: POST /auth/revoke
+            Apple-->>Server: 해지 결과
+            Server->>DB: 해지 성공 때 Apple Refresh Token 삭제
+        end
+    else 변경 실패
+        Server->>DB: ROLLBACK
+        Server-->>App: 오류 응답
+    end
+```
+
+다음 표는 테이블별로 서버가 탈퇴 회원의 데이터를 바꾸는 시점과 방식이다.
+
+| 테이블 | 대상 행 | 시점 | 처리 |
+| --- | --- | --- | --- |
+| `member` | 탈퇴 회원 | 탈퇴 즉시 | `social_provider_user_id`와 `nickname`을 NULL로 비우고 `WITHDRAWN`으로 바꿈 |
+| `trip_member` | 탈퇴 회원의 참여 행 | 탈퇴 즉시 | `trip_nickname`을 NULL로 비우고 `WITHDRAWN`으로 바꿈 |
+| `manual_exchange_rate` | 탈퇴 회원이 등록한 개인 환율 기록 | 탈퇴 즉시 | 행을 삭제함 |
+| `trip` | 탈퇴 회원이 관리자인 여행 | 탈퇴 즉시 | `deleted_at`을 기록함 |
+| `settlement` | 탈퇴 회원이 관리자인 여행의 `DRAFT` | 탈퇴 즉시 | 지출 점유를 풀고 `deleted_at`을 기록함 |
+| `settlement_expense`, `settlement_expense_share` | `COMPLETED`, `CANCELED` 정산에서 탈퇴 회원이 결제한 포함 지출 | 탈퇴 즉시 | 포함 지출 행과 그 부담액 행을 삭제함 |
+| `transfer` | `COMPLETED`, `CANCELED` 정산에서 탈퇴 회원이 송금인이나 수령인인 송금 관계 | 탈퇴 즉시 | 행을 삭제함 |
+| `withdrawal_reason` | 회원이 고른 사유 | 탈퇴 즉시 | 사유마다 행을 저장함 |
+| `apple_refresh_token` | Apple 로그인 회원의 토큰 | 탈퇴를 커밋한 뒤 | Apple이 해지를 성공으로 응답하면 행을 삭제함 |
+| `settlement_expense`, `settlement_expense_share`, `transfer` | `IN_PROGRESS` 정산의 탈퇴 회원 기록 | 정산이 완료되거나 탈퇴일로부터 90일이 지난 뒤의 배치 | 탈퇴 즉시 삭제하는 행과 같은 범위를 삭제함 |
+| `expense`, `expense_share_amount`, `expense_item`, `expense_item_member` | 탈퇴 회원이 결제한 지출 | 그 지출을 포함한 정산이 완료되거나 탈퇴일로부터 90일이 지난 뒤의 배치 | 지출 행과 하위 행을 삭제함 |
+| `expense`, `expense_share_amount`, `expense_item`, `expense_item_member`, `manual_exchange_rate` | 탈퇴 회원이 관리자인 여행에서 정산 스냅샷이 참조하지 않는 행 | 관리자의 탈퇴일로부터 90일이 지난 뒤의 배치 | 행을 삭제함 |
+| `member_consent` | 탈퇴 회원의 약관 동의 기록 | 탈퇴일로부터 1년이 지난 뒤의 배치 | 행을 삭제함 |
+| `login_history` | 회원의 로그인 기록 | 기록일로부터 3개월이 지난 뒤의 배치 | 행을 삭제함 |
+
+- 관련 정산 행은 탈퇴 회원이 포함 지출의 결제자나 부담자이거나 송금 관계의 송금인이나 수령인인 발행 정산과, 탈퇴 회원이 관리자인 여행의 `DRAFT`다.
+- 서버는 `withdrawal_reason` 행을 삭제하지 않는다. 근거: [Issue #193 논의 결과](https://github.com/JECT-Study/Billit-5th-Docs/issues/193)
 - 서버는 탈퇴 회원의 `trip_nickname`을 다른 문구로 바꾸지 않고 NULL로 비운다.
 - 공동 기록에서 탈퇴 회원은 참여자 상태 `WITHDRAWN`으로 구분한다. 표시 문구는 [공동 기록과 미완료 정산](../policy/user.md#공동-기록과-미완료-정산)을 따른다.
 - `UNIQUE (trip_id, trip_nickname)`은 NULL끼리 중복으로 보지 않으므로, 같은 여행에서 여러 회원이 탈퇴해도 서버는 제약 위반 없이 닉네임을 비운다. 제약은 [여행 설계서](trip.md#저장-데이터)를 따른다.
+- 서버는 탈퇴 회원이 결제한 포함 지출을 정산서 스냅샷에서 삭제할 때 결제자 연결만 끊지 않고 그 지출의 부담액 행까지 삭제한다. 근거: [Issue #190 논의 결과](https://github.com/JECT-Study/Billit-5th-Docs/issues/190)
+- 서버는 정산서 스냅샷이나 송금 관계를 삭제한 정산에 `settlement.records_deleted_at`을 기록한다. 컬럼은 [정산서 조회](settlement.md#정산서-조회)를 따른다.
+- 서버는 보존 기간이 지난 기록을 배치가 삭제하기 전에도 조회 응답에서 뺀다.
+- 보존 기간이 지났지만 아직 삭제하지 않은 기록이 있는 정산을 조회하면 서버는 `records_deleted_at`이 있는 정산과 같은 응답을 만든다.
+- 서버 배치는 보존 기간이 끝난 기록을 매일 삭제한다.
 - Apple 로그인 회원이 탈퇴하면 서버는 저장한 Apple Refresh Token으로 Apple 토큰 해지 API(`/auth/revoke`)를 호출한다. 토큰의 저장 구조는 [소셜 로그인](authentication.md#소셜-로그인)을 따른다.
-- Apple이 해지를 성공으로 응답하면 서버는 저장한 Apple Refresh Token을 삭제한다.
-- 정산이 완료되었거나 탈퇴일로부터 90일이 지나면 서버 스케줄러는 탈퇴 회원의 별도 기록을 매일 삭제한다.
 - 서버는 개인 정산서를 저장하지 않고, 정산과 송금 데이터로 조회할 때마다 만든다.
 - 서버는 탈퇴 회원의 개인 정산서를 [공동 기록 표시 기준](../policy/user.md#공동-기록과-미완료-정산)에 따라 다른 참여자에게 반환하지 않는다.
 
+## 트랜잭션과 동시성
+
+- 서버는 탈퇴 즉시 바꾸는 행을 한 트랜잭션에서 바꾼다.
+- 탈퇴 트랜잭션은 관련 정산 행을 `trip_member` 행보다 먼저 잠근다. 근거: [Issue #184 논의 결과](https://github.com/JECT-Study/Billit-5th-Docs/issues/184)
+- 탈퇴 트랜잭션은 관련 정산 행을 정산 ID 오름차순으로 잠근다.
+- 서버는 정산 행을 잠근 뒤 다시 읽은 정산 상태로 탈퇴 즉시 삭제할 행을 정한다.
+- 서버는 Apple 토큰 해지 API를 탈퇴 트랜잭션을 커밋한 뒤 트랜잭션 밖에서 호출한다.
+- 배치는 정산 하나의 탈퇴 회원 기록 삭제와 `records_deleted_at` 기록을 한 트랜잭션에서 한다.
+- 배치는 정산 행을 잠근 뒤 그 정산의 스냅샷과 송금 관계를 삭제한다.
+- 배치는 탈퇴 회원이 결제한 지출의 포함 지출 행을 지출 행보다 먼저 삭제한다.
+
 ## 실패 처리
 
-- Apple이 해지를 거절하면 서버는 저장한 Apple Refresh Token을 삭제하지 않는다.
+- 탈퇴 트랜잭션이 실패하면 서버는 탈퇴 즉시 바꾸는 변경을 모두 롤백한다.
+- 탈퇴 트랜잭션이 실패하면 서버는 Apple 토큰 해지 API를 호출하지 않는다.
+- Apple이 해지를 거절하거나 응답하지 않아도 서버는 탈퇴를 되돌리지 않는다.
+- Apple이 해지를 거절하거나 응답하지 않으면 서버는 저장한 Apple Refresh Token을 삭제하지 않는다.
+- 탈퇴 회원의 Apple Refresh Token이 남아 있으면 서버 배치는 매일 해지를 다시 요청한다.
+- 다시 요청한 해지를 Apple이 성공으로 응답하면 서버는 Apple Refresh Token을 삭제한다.
+- 저장한 Apple Refresh Token을 복호화하지 못하면 서버는 해지를 요청하지 않고 그 토큰을 즉시 삭제한다.
+- 복호화하지 못한 토큰을 삭제하면 서버는 경보를 보내는 오류 로그를 남긴다.
+
+## 검증
+
+- 회원이 탈퇴하면 서버는 그 회원이 결제한 `COMPLETED` 정산의 포함 지출 행과 부담액 행을 삭제한다.
+- 회원이 탈퇴하면 서버는 그 회원이 송금인이나 수령인인 `CANCELED` 정산의 송금 관계를 삭제한다.
+- 탈퇴 회원의 기록을 삭제한 정산에는 서버가 `records_deleted_at`을 기록한다.
+- 탈퇴일로부터 90일이 지나지 않은 동안 서버는 `IN_PROGRESS` 정산에서 탈퇴 회원이 결제한 포함 지출 행을 유지한다.
+- 탈퇴일로부터 90일이 지났지만 배치가 실행되지 않은 정산을 조회하면 서버는 탈퇴 회원의 기록을 응답에서 뺀다.
+- 회원이 탈퇴하면 서버는 그 회원이 등록한 개인 환율 기록을 삭제한다.
+- 개인 환율 기록을 삭제해도 서버는 지출의 `exchange_rate`를 바꾸지 않는다.
+- 회원이 사유 3개를 고르고 탈퇴하면 서버는 같은 `withdrawal_id`를 가진 `withdrawal_reason` 행 3개를 저장한다.
+- 관리자의 정산 확정과 탈퇴가 동시에 요청되면 서버는 삭제된 여행에 탈퇴 처리가 끝난 뒤 진행 중인 정산을 새로 만들지 않는다.
+- Apple이 해지를 거절해도 서버는 탈퇴를 완료한다.
+- Apple이 해지를 거절하면 서버는 Apple Refresh Token을 남긴다.
+- 복호화할 수 없는 Apple Refresh Token이 있는 회원이 탈퇴하면 서버는 그 토큰을 삭제한다.
