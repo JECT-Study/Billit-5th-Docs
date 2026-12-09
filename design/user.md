@@ -17,7 +17,7 @@
 
 - `member`에는 `UNIQUE (social_provider, social_provider_user_id)` 제약을 둔다. `social_provider_user_id`가 NULL인 행끼리는 중복을 허용한다.
 - 서버는 계정 닉네임의 중복을 허용한다. 여행에서는 [여행방 닉네임](../policy/trip.md#여행방-닉네임)을 쓴다.
-- `member`에는 이름과 나이 컬럼을 두지 않는다. 가입할 때 이름과 나이를 입력받지 않는다([선택 정보](../policy/user.md#선택-정보)).
+- `member`에는 이름과 나이 컬럼을 두지 않는다. 가입할 때 이름과 나이를 입력받지 않는다([가입 입력 항목](../policy/user.md#가입-입력-항목)).
 - 서버는 탈퇴 사유를 회원 ID 없이 `withdrawal_reason` 테이블에 저장한다.
 
 ## 처리 흐름
@@ -26,7 +26,7 @@
 
 | 대상 | 처리 |
 | --- | --- |
-| 소셜 식별값, 계정 닉네임, 선택 정보 | 탈퇴 즉시 지움 |
+| 소셜 식별값, 계정 닉네임 | 탈퇴 즉시 지움 |
 | 여행방 닉네임(`trip_member.trip_nickname`) | 탈퇴 즉시 비움 |
 | 회원 행 | 지우지 않고 `WITHDRAWN`으로 바꿈 |
 | Apple Refresh Token | Apple 로그인 회원이면 탈퇴 즉시 Apple에 해지를 요청함 |
