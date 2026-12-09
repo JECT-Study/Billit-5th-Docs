@@ -111,7 +111,7 @@ HTTP `200 OK`를 반환한다.
 
 #### 설명
 
-필수 약관 동의와 만 18세 이상 확인을 제출하고 일반 회원으로 가입을 완료한다. 정산 시 번거로운 점은 선택 항목이며 최대 2개를 전달할 수 있다. 기타를 선택하면 직접 입력한 내용을 함께 전달할 수 있다.
+필수 약관 동의와 만 18세 이상 확인을 제출하고 일반 회원으로 가입을 완료한다.
 
 #### 요청
 
@@ -127,15 +127,8 @@ Content-Type: `application/json`
 | `agreements` | Array | 필수 | 없음 | 앱에 표시한 약관 버전별 동의 여부 |
 | `agreements[].termsId` | String | 필수 | 없음 | 앱에 표시한 약관 버전의 식별자 |
 | `agreements[].isAgreed` | Boolean | 필수 | 없음 | 그 버전에 대한 동의 여부 |
-| `survey` | Object | 선택 | 없음 | 선택 설문. 응답하지 않으면 생략한다. |
-| `survey.gender` | String | 선택 | 없음 | 선택한 성별 코드 |
-| `survey.isTripOrganizer` | Boolean | 선택 | 없음 | 여행 총무 여부 |
-| `survey.settlementPainPoints` | Array&lt;String&gt; | 선택 | 없음 | 정산 시 번거로운 점을 최대 2개까지 전달한다. 중복은 허용하지 않는다. |
-| `survey.otherSettlementPainPoint` | String | 선택 | 없음 | `settlementPainPoints`에 `ETC`가 있을 때만 전달할 수 있다. |
 
-계정 닉네임, 이름과 나이는 받지 않는다. 요청에 `nickname`을 보내면 정의하지 않은 필드로 보고 `400 COMMON_INVALID_REQUEST`를 반환한다.
-
-설문에 일부만 응답하면 응답한 필드만 보낸다. 별도로 허용하지 않은 필드의 `null` 처리 규칙은 [공통 규격](common.md#데이터와-예시의-해석)을 따른다.
+계정 닉네임, 이름, 나이와 설문 응답은 받지 않는다. 요청에 `nickname`이나 `survey`를 보내면 정의하지 않은 필드로 보고 `400 COMMON_INVALID_REQUEST`를 반환한다.
 
 필수 약관의 동의가 누락되거나 `false`이면 `400 USER_REQUIRED_AGREEMENT_MISSING`을 반환한다. `isAgeEligible`이 `false`이면 `400 COMMON_INVALID_REQUEST`를 반환한다. 선택 약관은 생략하거나 `false`로 보낼 수 있다.
 
@@ -147,12 +140,7 @@ Content-Type: `application/json`
   "agreements": [
     { "termsId": "1", "isAgreed": true },
     { "termsId": "2", "isAgreed": false }
-  ],
-  "survey": {
-    "isTripOrganizer": true,
-    "settlementPainPoints": ["ETC"],
-    "otherSettlementPainPoint": "여러 통화로 결제하면 정산하기 어려워요."
-  }
+  ]
 }
 ```
 
@@ -191,8 +179,6 @@ HTTP `200 OK`를 반환한다.
 
 서버는 필수 동의와 만 18세 이상 확인을 검증한다.
 가입을 완료하는 회원에게 서버는 임의 닉네임을 부여한다. 조합 방식은 [닉네임](../policy/user.md#닉네임)을 따른다.
-설문을 제출하면 서버는 선택 개수가 2개 이하인지 검증한다.
-설문을 제출하면 서버는 기타 입력이 기타 선택과 함께 제출됐는지 검증한다.
 가입 완료 응답을 받지 못하면 앱은 같은 가입 전용 토큰과 같은 가입 내용으로 재시도해 회원용 Access Token과 Refresh Token을 받는다.
 재시도를 받아도 서버는 회원과 동의 기록을 중복 생성하거나 가입 정보를 다시 변경하지 않는다.
 재시도를 받는 기간과 회원용 토큰을 새로 발급하는 방식은 [가입 전용 토큰 설계](../design/authentication.md#가입-전용-토큰)를 따른다.
