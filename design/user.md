@@ -72,7 +72,8 @@ sequenceDiagram
 | `withdrawal_reason` | 회원이 고른 사유 | 탈퇴 즉시 | 사유마다 행을 저장함 |
 | `apple_refresh_token` | Apple 로그인 회원의 토큰 | 탈퇴를 커밋한 뒤 | Apple이 해지를 성공으로 응답하면 행을 삭제함 |
 | `settlement_expense`, `settlement_expense_share`, `transfer` | `IN_PROGRESS` 정산의 탈퇴 회원 기록 | 정산이 완료되거나 탈퇴일로부터 90일이 지난 뒤의 배치 | 탈퇴 즉시 삭제하는 행과 같은 범위를 삭제함 |
-| `expense`, `expense_share_amount`, `expense_item`, `expense_item_member` | 탈퇴 회원이 결제한 지출 | 그 지출을 포함한 정산이 완료되거나 탈퇴일로부터 90일이 지난 뒤의 배치 | 지출 행과 하위 행을 삭제함 |
+| `expense_item`, `expense_item_member` | 탈퇴 회원이 결제한 지출의 품목 | 그 지출을 포함한 정산이 완료되거나 탈퇴일로부터 90일이 지난 뒤의 배치 | 품목 행을 삭제함 |
+| `expense`, `expense_share_amount` | 탈퇴 회원이 결제한 지출 | 탈퇴일로부터 90일이 지난 뒤의 배치 | 지출 행과 남은 하위 행을 삭제함 |
 | `expense`, `expense_share_amount`, `expense_item`, `expense_item_member`, `manual_exchange_rate` | 탈퇴 회원이 관리자인 여행에서 정산 스냅샷이 참조하지 않는 행 | 관리자의 탈퇴일로부터 90일이 지난 뒤의 배치 | 행을 삭제함 |
 | `member_consent` | 탈퇴 회원의 약관 동의 기록 | 탈퇴일로부터 1년이 지난 뒤의 배치 | 행을 삭제함 |
 | `login_history` | 회원의 로그인 기록 | 기록일로부터 3개월이 지난 뒤의 배치 | 행을 삭제함 |
