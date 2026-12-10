@@ -108,6 +108,7 @@ HTTP `200 OK`를 반환한다.
 | 필드 | 타입 | nullable | 포함 조건 | 설명 |
 | --- | --- | --- | --- | --- |
 | `data` | Array&lt;[ExpenseSummary](#expensesummary)&gt; | 아니요 | 항상 | 이 API의 처리 결과. |
+| `hasDeletedRecords` | Boolean | 아니요 | 항상 | 탈퇴 회원이 결제한 지출을 보관 기간이 지나 삭제한 여행이면 true. `fromDate`, `toDate`와 페이지와 관계없이 여행 단위로 정한다. true이면 앱은 일부 기록이 삭제됐다고 안내한다. |
 
 응답 최상위 `page`는 [Page](common.md#page)를 따른다.
 
@@ -130,7 +131,8 @@ HTTP `200 OK`를 반환한다.
     "size": 20,
     "totalElements": 1,
     "hasNext": false
-  }
+  },
+  "hasDeletedRecords": false
 }
 ```
 
