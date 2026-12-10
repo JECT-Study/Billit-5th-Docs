@@ -15,6 +15,7 @@
 | `member.nickname` | `VARCHAR(10)` | NULL | 계정 닉네임. NULL이면 가입 중이거나 탈퇴 회원임 |
 | `member.status` | `member_status` | NOT NULL | 회원 상태. `PENDING`, `ACTIVE`, `WITHDRAWN` 중 하나 |
 | `member.withdrawn_at` | `TIMESTAMPTZ` | NULL | 탈퇴 시각. NULL이면 탈퇴하지 않은 회원임 |
+| `withdrawal_reason.id` | `UUID` | NOT NULL | 사유 행 ID. 저장 순서가 드러나지 않는 무작위 값 |
 | `withdrawal_reason.withdrawal_id` | `UUID` | NOT NULL | 한 번의 탈퇴에서 고른 사유 행을 묶는 임의 값 |
 | `withdrawal_reason.reason` | `withdrawal_reason_type` | NOT NULL | 탈퇴 사유. `SETTLEMENT_DONE`, `NO_CURRENCY`, `NO_FEATURE`, `OTHER_SERVICE`, `ETC` 중 하나 |
 | `withdrawal_reason.other_reason_text` | `VARCHAR(255)` | NULL | `기타` 사유의 입력 내용. NULL이면 입력하지 않음 |
@@ -26,6 +27,8 @@
 - `withdrawal_reason`에는 회원 ID, 여행 ID와 같이 탈퇴 회원을 찾을 수 있는 값을 두지 않는다.
 - 서버는 `withdrawal_id`를 탈퇴할 때마다 임의로 만들고, 회원 ID나 탈퇴 시각에서 만들지 않는다.
 - 서버는 `withdrawal_reason`에 탈퇴 시각 대신 날짜만 저장한다. 시각을 저장하면 `member.withdrawn_at`과 맞춰 사유를 회원에 이어 붙일 수 있기 때문이다.
+- 서버는 사유 행 ID를 일련번호 대신 무작위 UUID로 만든다. 일련번호는 같은 날 탈퇴한 회원을 `withdrawn_at` 순으로, 사유 행을 ID 순으로 세워 짝지을 수 있기 때문이다.
+- 하루에 한 명만 탈퇴한 날은 날짜만으로 그 회원의 사유를 알 수 있다. 사유 통계에 날짜가 필요해 이 경우는 막지 않는다. 운영 DB 조회는 개인정보 취급자로 제한하고 접속 기록을 남긴다([운영 개인정보 설계서](operations-privacy.md)).
 - 회원이 사유를 여러 개 고르면 서버는 사유마다 한 행을 저장하고 같은 `withdrawal_id`를 넣는다. 탈퇴 건수는 `withdrawal_id`의 개수로 센다.
 - `other_reason_text`는 `reason = ETC`인 행에만 값이 있다.
 
@@ -130,6 +133,7 @@ sequenceDiagram
 - 수령 확인으로 정산이 완료되면 서버는 그 정산의 탈퇴 회원 기록을 같은 요청에서 삭제한다.
 - 배치가 마지막 미확인 송금 관계를 삭제하면 서버는 그 정산을 `COMPLETED`로 바꾼다.
 - 회원이 사유를 골라 탈퇴하면 서버는 사유 행에 탈퇴 시각이 아닌 탈퇴 날짜를 저장한다.
+- 같은 날 두 회원이 탈퇴하면 사유 행 ID의 순서로 탈퇴 순서를 알 수 없다.
 - 회원이 탈퇴하면 서버는 그 회원이 등록한 개인 환율 기록을 삭제한다.
 - 개인 환율 기록을 삭제해도 서버는 지출의 `exchange_rate`를 바꾸지 않는다.
 - 회원이 사유 3개를 고르고 탈퇴하면 서버는 같은 `withdrawal_id`를 가진 `withdrawal_reason` 행 3개를 저장한다.
