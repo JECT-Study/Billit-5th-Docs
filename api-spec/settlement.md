@@ -597,7 +597,8 @@ HTTP `200 OK`를 반환한다.
         "receivedAt": null,
         "isReceivable": true
       }
-    ]
+    ],
+    "hasDeletedRecords": false
   }
 }
 ```
@@ -786,7 +787,8 @@ HTTP `200 OK`를 반환한다.
         "receivedAt": null,
         "isReceivable": true
       }
-    ]
+    ],
+    "hasDeletedRecords": false
   }
 }
 ```
@@ -910,7 +912,8 @@ HTTP `200 OK`를 반환한다.
         "shareAmountKrw": "6000.00",
         "payerTripMemberId": "participant-example-a"
       }
-    ]
+    ],
+    "hasDeletedRecords": false
   }
 }
 ```
@@ -1123,7 +1126,8 @@ HTTP `200 OK`를 반환한다.
         "shareAmountKrw": "6000.00",
         "payerTripMemberId": "participant-example-a"
       }
-    ]
+    ],
+    "hasDeletedRecords": false
   }
 }
 ```
@@ -1442,6 +1446,7 @@ FILTER 방식은 준비 요청을 받은 시점에 필터를 실행해 대상을
 | `totals` | Array&lt;[CurrencyTotal](#currencytotal)&gt; | 아니요 | 항상 | 통화별 총액. `KRW`, `JPY`, `USD`, `EUR`, `CNY` 순이다. 원화 통합이면 `KRW` 하나만 담는다. |
 | `tripMemberIds` | Array&lt;String&gt; | 아니요 | 항상 | 정산서를 조회할 참여자 ID. 정산에 포함한 지출의 결제자나 부담자 중 탈퇴하지 않은 참여자다. ID 오름차순이다. 주고받을 금액이 없는 참여자도 담는다. 결제자와 부담자가 모두 탈퇴했으면 빈 배열이다. |
 | `transfers` | Array&lt;[Transfer](#transfer)&gt; | 아니요 | 항상 | 발행된 송금 관계. `KRW`, `JPY`, `USD`, `EUR`, `CNY` 순이다. 0원 관계는 담지 않는다. 송금인과 수령인이 모두 탈퇴한 관계도 담지 않는다. 담을 관계가 없으면 빈 배열이다. |
+| `hasDeletedRecords` | Boolean | 아니요 | 항상 | 탈퇴 회원의 정산서 기록이나 송금 관계를 일부 삭제한 정산이면 true. true이면 앱은 일부 기록이 삭제됐다고 안내한다. |
 
 ### Transfer
 
@@ -1493,6 +1498,7 @@ FILTER 방식은 준비 요청을 받은 시점에 필터를 실행해 대상을
 | `balances` | Array&lt;[Balance](#balance)&gt; | 아니요 | 항상 | 그 참여자의 결제액과 부담액, 잔액. `KRW`, `JPY`, `USD`, `EUR`, `CNY` 순이다. |
 | `transfers` | Array&lt;[Transfer](#transfer)&gt; | 아니요 | 항상 | 그 참여자가 보내거나 받는 관계. `KRW`, `JPY`, `USD`, `EUR`, `CNY` 순이고, 같은 통화 안에서는 정산을 확정할 때 계산한 순서다. |
 | `expenses` | Array&lt;[StatementExpense](#statementexpense)&gt; | 아니요 | 항상 | 결제 날짜 오름차순, 동률은 지출 ID 순. |
+| `hasDeletedRecords` | Boolean | 아니요 | 항상 | 탈퇴 회원의 정산서 기록이나 송금 관계를 일부 삭제한 정산이면 true. true이면 앱은 일부 기록이 삭제됐다고 안내한다. |
 
 ### StatementExpense
 
