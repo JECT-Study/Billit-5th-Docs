@@ -4,7 +4,7 @@
 | 인증 | [authentication.md](authentication.md) | 소셜 로그인, 갱신, 기기별 로그아웃 |
 | 유저 | [user.md](user.md) | 가입, 프로필, 탈퇴 |
 | 여행 | [trip.md](trip.md) | 생성, 초대, 참여, 확정과 나가기 |
-| 지출 | [expense.md](expense.md) | 저장, 수정 잠금, 삭제와 영수증 인식 |
+| 지출 | [expense.md](expense.md) | 저장, 수정 잠금, 삭제, 영수증 인식과 지출 초안 |
 | 환율 | [exchange-rate.md](exchange-rate.md) | 개인 기록, 외부 환율과 기본값 |
 | 정산 | [settlement.md](settlement.md) | 준비, 미리보기, 발행과 수령 확인 |
 | 설정 | [settings.md](settings.md) | 앱 내 공지 |

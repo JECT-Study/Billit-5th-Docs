@@ -2,7 +2,7 @@
 
 ## 개요
 
-이 설계서는 지출의 계산과 저장, 지출 생성 멱등성, 지출 수정 잠금, 지출 삭제와 영수증 이미지 처리를 다룬다.
+이 설계서는 지출의 계산과 저장, 지출 생성 멱등성, 지출 수정 잠금, 지출 삭제, 영수증 이미지 처리와 지출 초안을 다룬다.
 정산 준비가 지출을 점유하는 처리와 두 잠금의 경합은 [정산 설계서](settlement.md#정산-준비-잠금)를, 기본 환율 조회는 [환율 설계서](exchange-rate.md)를 따른다.
 업무 규칙은 [지출 정책서](../policy/expense.md)와 [환율 정책서](../policy/exchange-rate.md)를 따른다.
 
@@ -94,6 +94,7 @@ sequenceDiagram
 - `exchangeRateSource`가 `MANUAL`이거나 결제 통화가 `KRW`이면 서버는 `expense.exchange_rate_provider`와 `expense.exchange_rate_base_date`를 NULL로 저장한다.
 - 서버는 `reference_exchange_rate`를 조회하지 않고 `exchangeRate`를 고시 환율과 대조하지 않으며, 지출을 저장하거나 수정할 때 고시 기관 API를 호출하지 않는다. 근거: [Issue #81 논의 결과](https://github.com/JECT-Study/Billit-5th-Docs/issues/81)
 - 서버는 같은 저장 요청의 중복 반영을 [지출 생성 멱등성](#지출-생성-멱등성)으로 막는다.
+- 지출 생성 요청에 `expenseDraftId`가 있으면 서버는 같은 트랜잭션에서 그 지출 초안을 삭제한다([지출 초안](#지출-초안)).
 - 지출을 수정하면 서버는 생성과 같은 계산 기준과 환율 적용 방식을 쓴다.
 - 지출 수정 API는 `PUT`으로 수정할 수 있는 입력값 전체를 받는다.
 - 지출을 수정하면 서버는 기존 품목, 품목별 부담자 연결과 최종 부담액을 모두 삭제하고 요청대로 다시 저장한다. 근거: [Issue #88 논의 결과](https://github.com/JECT-Study/Billit-5th-Docs/issues/88)
@@ -619,3 +620,365 @@ sequenceDiagram
 - 서버는 영수증 인식 응답에 카드번호, 카드 승인번호, 영수증 번호, 카드사, 가맹점 사업자번호, 주소와 전화번호를 담지 않는다.
 - 영수증이 아닌 이미지를 보내면 서버는 `400 EXPENSE_NOT_RECEIPT`로 응답한다.
 - Gemini API가 20초 안에 응답하지 않으면 서버는 `503 EXPENSE_RECOGNITION_UNAVAILABLE`로 응답한다.
+
+## 지출 초안
+
+서버는 회원이 `임시저장`으로 보낸 지출 입력값을 `expense_draft` 한 행에 저장한다.
+서버는 지출 초안을 지출 테이블과 분리해 저장하므로 지출 목록, 누적액과 정산의 쿼리는 지출 초안을 읽지 않는다.
+업무 규칙은 [임시 저장](../policy/expense.md#임시-저장)을 따른다.
+
+### 저장 데이터
+
+| 이름 | 타입 | 제약 | 뜻 |
+| --- | --- | --- | --- |
+| `expense_draft.trip_id` | `BIGINT` | NOT NULL, FK `trip.id` | 지출 초안을 저장한 여행 |
+| `expense_draft.created_by_trip_member_id` | `BIGINT` | NOT NULL, FK `trip_member.id` | 지출 초안을 저장한 참여자 |
+| `expense_draft.idempotency_key` | `UUID` | NOT NULL, UNIQUE `uq_expense_draft_idempotency_key` | 앱이 만든 지출 초안 생성 고유키 |
+| `expense_draft.name` | `VARCHAR(50)` | NOT NULL | 지출명 |
+| `expense_draft.split_type` | `split_type` | NOT NULL | 분배 방식. `EQUAL`(전체 1/N)과 `ITEM`(품목별 분배) |
+| `expense_draft.currency` | `CHAR(3)` | NULL | 결제 통화. NULL이면 입력하지 않음 |
+| `expense_draft.paid_date` | `DATE` | NULL | 회원이 입력한 현지 결제 날짜. NULL이면 입력하지 않음 |
+| `expense_draft.payment_method` | `payment_method` | NULL | 결제 수단. NULL이면 입력하지 않음 |
+| `expense_draft.payer_trip_member_id` | `BIGINT` | NULL | 결제자로 고른 참여자의 ID. NULL이면 고르지 않음 |
+| `expense_draft.amount` | `DECIMAL(12,2)` | NULL | 회원이 입력한 할인 후 결제액. NULL이면 입력하지 않음 |
+| `expense_draft.discount_amount` | `DECIMAL(12,2)` | NULL | 회원이 입력한 전체 할인액. NULL이면 입력하지 않음 |
+| `expense_draft.exchange_rate` | `DECIMAL(24,12)` | NULL | 결제 통화 1단위의 원화 금액. NULL이면 입력하지 않음 |
+| `expense_draft.exchange_rate_source` | `rate_source` | NULL | 환율 결정 방식. NULL이면 입력하지 않음 |
+| `expense_draft.exchange_rate_provider` | `VARCHAR(50)` | NULL | 자동 환율을 고시한 기관의 코드. NULL이면 받지 않음 |
+| `expense_draft.exchange_rate_base_date` | `DATE` | NULL | 자동 환율의 실제 기준일. NULL이면 받지 않음 |
+| `expense_draft.trip_member_ids` | `JSONB` | NOT NULL | 부담자로 고른 참여자 ID의 배열. 고르지 않았으면 빈 배열 |
+| `expense_draft.items` | `JSONB` | NOT NULL | 회원이 입력한 품목의 배열. 입력하지 않았으면 빈 배열 |
+| `expense_draft.created_at` | `TIMESTAMPTZ` | NOT NULL | 처음 임시 저장한 시각 |
+| `expense_draft.updated_at` | `TIMESTAMPTZ` | NOT NULL | 마지막으로 임시 저장한 시각 |
+
+- 서버는 지출 초안의 품목과 부담자를 별도 테이블로 나누지 않고 `JSONB` 배열로 저장한다. 서버는 지출 초안을 앱이 다시 채울 입력값으로만 쓰고 품목이나 부담자를 조건으로 조회하거나 합산하지 않기 때문이다.
+- `trip_member_ids`는 여행 참여자 ID의 정수 배열이며 배열 순서는 요청에서 받은 순서다.
+- `items`의 원소는 `name`, `amount`, `discount_amount`, `trip_member_ids` 키를 가진 객체이며 배열 순서는 요청에서 받은 품목 순서다.
+- 서버는 `items`의 금액을 소수점 이하 2자리 문자열로, 품목의 `trip_member_ids`를 정수 배열로, 입력하지 않은 값을 JSON `null`로 저장한다.
+- 서버는 금액 컬럼에 회원이 입력한 값을 바꾸지 않고 저장한다. 결제 통화가 없을 수 있어 지출처럼 최소 단위의 정수로 바꾸지 않는다.
+- `exchange_rate`의 타입은 `expense.exchange_rate`와 같다.
+- 서버는 `payer_trip_member_id`와 부담자 ID에 FK를 두지 않는다. 결제자와 부담자의 소속과 참여 상태는 지출을 저장할 때 검증하기 때문이다.
+- 서버는 부담액, 할인 전 총액과 원화 환산액을 지출 초안에 저장하지 않는다.
+- 서버는 `updated_at`을 생성과 수정 때마다 서버 시각으로 기록하고 API의 `savedAt`으로 반환한다.
+- 서버는 `expense_draft`에 `deleted_at`을 두지 않고 행을 삭제한다. 삭제한 지출 초안은 복구하지 않는다.
+- 서버는 고유키를 지출 초안 생성에만 쓰고, 지출 초안을 삭제하면 고유키도 행과 함께 지운다.
+- 서버는 `expense_draft`에 영수증 이미지와 [영수증 이미지 처리](#영수증-이미지-처리)가 저장하지 않는 결제 정보를 담을 컬럼을 두지 않는다.
+- `expense_draft`에는 본인 목록 조회가 저장한 참여자로 지출 초안을 찾도록 `created_by_trip_member_id` 인덱스를 둔다.
+- `expense_draft`에는 여행 삭제가 여행으로 지출 초안을 찾도록 `trip_id` 인덱스를 둔다.
+
+### 처리 흐름
+
+다음은 지출 초안 생성 요청의 처리 순서다.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant App as 앱
+    participant Server as 서버
+    participant DB as DB
+
+    App->>Server: POST /api/v1/trips/{tripId}/expense-drafts
+    Server->>Server: 인증, 고유키와 본문 형식 검증
+    Server->>DB: BEGIN
+    Server->>DB: 회원 행과 trip 행 SELECT FOR SHARE
+    Server->>DB: 회원 상태, 여행과 요청자의 참여 확인
+    Server->>DB: 고유키로 지출 초안 조회
+    alt 기존 지출 초안 없음
+        Server->>Server: 여행 확정 확인
+        Server->>DB: expense_draft 행 저장
+        alt 저장 성공
+            Server->>DB: COMMIT
+            Server-->>App: 201 Created
+        else 고유키 UNIQUE 위반
+            Server->>DB: ROLLBACK
+            Server->>DB: 새 트랜잭션에서 고유키로 지출 초안 조회
+            Server-->>App: 201 Created 또는 409 EXPENSE_IDEMPOTENCY_KEY_REUSED
+        end
+    else 기존 지출 초안 있음
+        Server->>DB: 저장 없이 트랜잭션 종료
+        Server-->>App: 201 Created 또는 409 EXPENSE_IDEMPOTENCY_KEY_REUSED
+    end
+```
+
+- 서버는 잠금을 얻은 뒤 회원 상태, 여행 삭제 여부, 요청자의 참여, 고유키, 여행 확정의 순서로 확인한다.
+- 회원 상태, 여행 확정이나 참여 확인에서 조건을 충족하지 못하면 서버는 트랜잭션을 롤백하고 오류를 반환한다.
+- 서버는 `name`과 보낸 값 각각의 형식과 범위만 검증하고 [지출 저장](#지출-저장)의 부담액 계산 순서를 실행하지 않는다.
+- 서버는 API의 `BY_ITEM`을 `split_type`의 `ITEM`으로 저장한다.
+- 서버는 `splitType`을 생략했거나 null로 받으면 `split_type`을 `EQUAL`로 저장한다.
+- 서버는 생략했거나 null로 받은 나머지 단일 필드를 NULL로, 배열 필드를 빈 배열로 저장한다.
+- 고유키로 찾은 지출 초안을 같은 회원이 같은 여행에 저장했으면 서버는 `201 Created`, `Location`과 그 지출 초안의 현재 저장값을 반환한다.
+- 서버는 같은 키의 요청을 같은 임시 저장의 재시도로 보고 처음 요청의 본문과 비교하지 않는다.
+- 서버는 지출 초안 생성 고유키를 `expense.idempotency_key`와 대조하지 않는다.
+- 삭제한 지출 초안의 고유키로 다시 요청하면 서버는 고유키로 찾은 행이 없으므로 새 지출 초안을 저장한다.
+- 지출 초안 수정 요청을 받으면 서버는 새 행을 만들지 않고 같은 행의 모든 입력 컬럼을 요청 값으로 바꾼다.
+- 서버는 지출 초안의 목록, 상세, 수정과 삭제에서 `created_by_trip_member_id`가 요청자의 참여자 ID인 행만 다룬다.
+- 서버는 `:now`를 앱의 입력이 아니라 서버 시각으로 구한다.
+
+다음 표는 서버가 지출 초안을 삭제하는 계기와 실행 위치다.
+
+| 계기 | 삭제 대상 | 실행 위치 |
+| --- | --- | --- |
+| 지출 초안 삭제 요청 | 요청한 지출 초안 한 건 | 단독 트랜잭션 |
+| `expenseDraftId`를 보낸 지출 생성 요청 | 그 지출 초안 한 건 | 지출을 저장하는 트랜잭션 |
+| 여행 나가기 | 나간 회원이 그 여행에 저장한 지출 초안 | 참여자 상태를 `LEFT`로 바꾸는 트랜잭션 |
+| 여행 삭제 | 그 여행의 모든 지출 초안 | `trip.deleted_at`을 기록하는 트랜잭션 |
+| 회원 탈퇴 | 탈퇴 회원이 저장한 지출 초안과 탈퇴 회원이 관리자인 여행의 모든 지출 초안 | [탈퇴 트랜잭션](user.md#트랜잭션과-동시성) |
+
+- 지출 생성 요청에 `expenseDraftId`가 있으면 서버는 지출을 저장하는 트랜잭션에서 본인 지출 초안 삭제 쿼리를 실행한다. `trip` 행을 잠근 뒤 지출 행을 저장하기 전에 이 쿼리를 실행한다.
+- 삭제한 행이 0건이어도 서버는 지출 저장을 계속한다. 다른 기기에서 먼저 삭제한 지출 초안 때문에 지출 저장을 막지 않기 위해서다.
+- 같은 고유키로 다시 보낸 지출 생성 요청이면 서버는 삭제 쿼리를 실행하지 않고 처음 만든 지출을 반환한다([지출 생성 멱등성](#지출-생성-멱등성)).
+- 서버는 지출 초안을 여행 삭제를 막는 지출 기록으로 세지 않는다([여행 삭제](../policy/trip.md#여행-삭제)).
+
+다음은 지출 초안의 저장과 삭제를 보여 주는 가상 예시다.
+
+```text
+1. 민지가 도쿄 여행에서 지출명 `저녁 식사`만 입력하고 `임시저장`을 누른다.
+   결과: 서버는 `expense_draft` 한 행을 저장한다. `split_type`은 `EQUAL`, 나머지 입력 컬럼은 NULL이고 `trip_member_ids`와 `items`는 빈 배열이다. `expense`에는 행을 만들지 않는다.
+
+2. 앱이 1번의 응답을 받지 못해 같은 고유키로 임시 저장을 다시 보낸다.
+   결과: 서버는 새 행을 만들지 않고 1번에서 저장한 지출 초안을 `201 Created`로 반환한다.
+
+3. 민지가 그 지출 초안을 불러와 금액과 품목 두 개를 입력하고 다시 `임시저장`을 누른다.
+   결과: 서버는 새 행을 만들지 않고 같은 행의 `amount`, `items`와 `updated_at`을 바꾼다.
+
+4. 민지가 나머지 값을 채워 지출 등록을 마치고, 앱은 지출 생성 요청에 그 지출 초안의 ID를 `expenseDraftId`로 보낸다.
+   결과: 서버는 한 트랜잭션에서 `expense` 행을 저장하고 `expense_draft` 행을 삭제한다.
+```
+
+### 쿼리
+
+다음 쿼리는 지출 초안 생성 트랜잭션에서 요청한 회원의 행을 잠근다.
+`:member_id`는 인증한 회원의 ID다.
+서버는 이 쿼리를 생성 트랜잭션의 첫 쿼리로 실행하고, 반환한 `status`로 탈퇴 여부를 확인한다.
+
+```sql
+-- 지출 초안 생성 전 회원 행 잠금
+SELECT id, status
+FROM member
+WHERE id = :member_id
+FOR SHARE;
+```
+
+다음 쿼리는 같은 트랜잭션에서 회원 행 다음으로 여행 행을 잠근다.
+`:trip_id`는 요청 경로의 `tripId`다.
+서버는 반환한 `deleted_at`으로 여행 삭제 여부를 확인하고 요청자의 참여 상태를 조회한 뒤, 반환한 `status`로 여행 확정을 확인한다.
+
+```sql
+-- 지출 초안 생성 전 여행 행 잠금
+SELECT id, status, deleted_at
+FROM trip
+WHERE id = :trip_id
+FOR SHARE;
+```
+
+다음 쿼리는 요청자가 한 여행에 저장한 지출 초안 목록을 조회한다.
+`:requester_trip_member_id`는 요청자의 그 여행 참여자 ID다.
+서버는 쿼리를 실행하기 전에 여행과 요청자의 참여를 확인하며, 쿼리는 목록 조회 요청의 읽기 트랜잭션에서 실행한다.
+
+```sql
+-- 여행의 본인 지출 초안 목록
+SELECT d.id, d.trip_id, t.name AS trip_name, d.name, d.amount, d.currency, d.updated_at
+FROM expense_draft d
+JOIN trip t ON t.id = d.trip_id
+WHERE d.trip_id = :trip_id
+  AND d.created_by_trip_member_id = :requester_trip_member_id
+ORDER BY d.updated_at DESC, d.id DESC
+LIMIT :size OFFSET :offset;
+```
+
+다음 쿼리는 요청자가 참여 중인 모든 여행의 본인 지출 초안 목록을 조회한다.
+`:member_id`는 인증한 회원의 ID이며, 쿼리가 참여자 상태와 여행 삭제 여부를 조건으로 확인한다.
+쿼리는 같은 여행의 지출 초안이 이어지도록 여행을 만든 시각과 여행 ID로 먼저 정렬하고, 목록 조회 요청의 읽기 트랜잭션에서 실행한다.
+
+```sql
+-- 내 지출 초안 목록
+SELECT d.id, d.trip_id, t.name AS trip_name, d.name, d.amount, d.currency, d.updated_at
+FROM expense_draft d
+JOIN trip_member tm ON tm.id = d.created_by_trip_member_id
+JOIN trip t ON t.id = d.trip_id
+WHERE tm.member_id = :member_id
+  AND tm.status = 'MEMBER'
+  AND t.deleted_at IS NULL
+ORDER BY t.created_at DESC, d.trip_id DESC, d.updated_at DESC, d.id DESC
+LIMIT :size OFFSET :offset;
+```
+
+다음 쿼리는 본인 지출 초안의 입력 컬럼 전체를 요청 값으로 바꾼다.
+서버는 쿼리를 실행하기 전에 여행과 요청자의 참여를 확인하고, 본인 지출 초안인지는 쿼리의 조건으로 확인한다.
+쿼리는 단독 트랜잭션으로 실행한다.
+
+```sql
+-- 본인 지출 초안 수정
+UPDATE expense_draft
+SET name = :name,
+    split_type = :split_type,
+    currency = :currency,
+    paid_date = :paid_date,
+    payment_method = :payment_method,
+    payer_trip_member_id = :payer_trip_member_id,
+    amount = :amount,
+    discount_amount = :discount_amount,
+    exchange_rate = :exchange_rate,
+    exchange_rate_source = :exchange_rate_source,
+    exchange_rate_provider = :exchange_rate_provider,
+    exchange_rate_base_date = :exchange_rate_base_date,
+    trip_member_ids = :trip_member_ids,
+    items = :items,
+    updated_at = :now
+WHERE id = :expense_draft_id
+  AND trip_id = :trip_id
+  AND created_by_trip_member_id = :requester_trip_member_id
+RETURNING id;
+```
+
+다음 쿼리는 본인 지출 초안 하나를 삭제한다.
+서버는 쿼리를 실행하기 전에 여행과 요청자의 참여를 확인하고, 본인 지출 초안인지는 쿼리의 조건으로 확인한다.
+지출 초안 삭제 요청은 이 쿼리를 단독 트랜잭션으로, `expenseDraftId`를 보낸 지출 생성 요청은 지출을 저장하는 트랜잭션에서 실행한다.
+지출 생성 요청은 `trip` 행을 잠근 뒤 지출 행을 저장하기 전에 이 쿼리를 실행한다.
+
+```sql
+-- 본인 지출 초안 삭제
+DELETE FROM expense_draft
+WHERE id = :expense_draft_id
+  AND trip_id = :trip_id
+  AND created_by_trip_member_id = :requester_trip_member_id;
+```
+
+다음 쿼리는 나간 회원이 그 여행에 저장한 지출 초안을 삭제한다.
+`:member_id`는 나가는 회원의 ID다.
+서버는 여행 나가기 트랜잭션에서 `trip` 행을 잠근 뒤 나가는 회원의 참여 정보를 읽기 전에 이 쿼리를 실행한다.
+이 쿼리 뒤에 참여 정보를 `FOR NO KEY UPDATE`로 처음 읽는다.
+여행에 참여 중인 회원이 아니면 `403`으로 거절하고 이 삭제도 롤백한다.
+
+```sql
+-- 나간 회원이 그 여행에 저장한 지출 초안 삭제
+DELETE FROM expense_draft
+WHERE id IN (
+    SELECT d.id
+    FROM expense_draft d
+    WHERE d.trip_id = :trip_id
+      AND d.created_by_trip_member_id IN (
+          SELECT tm.id
+          FROM trip_member tm
+          WHERE tm.trip_id = :trip_id
+            AND tm.member_id = :member_id
+      )
+    ORDER BY d.id
+    FOR UPDATE OF d
+);
+```
+
+다음 쿼리는 삭제하는 여행의 지출 초안을 모두 삭제한다.
+`:trip_id`는 삭제하는 여행의 ID다.
+서버는 여행 삭제 트랜잭션에서 그 여행의 `trip.deleted_at`을 기록한 뒤에 이 쿼리를 실행한다.
+회원 탈퇴는 다음 탈퇴 쿼리 하나로 관리자인 여행의 지출 초안도 함께 삭제한다.
+
+```sql
+-- 삭제하는 여행의 모든 지출 초안 삭제
+DELETE FROM expense_draft
+WHERE id IN (
+    SELECT id
+    FROM expense_draft
+    WHERE trip_id = :trip_id
+    ORDER BY id
+    FOR UPDATE
+);
+```
+
+다음 쿼리는 탈퇴 회원이 여러 여행에 저장한 지출 초안과 탈퇴 회원이 관리자인 여행의 모든 지출 초안을 한 번에 삭제한다.
+`:member_id`는 탈퇴하는 회원의 ID다.
+`:administered_trip_ids`는 탈퇴 회원이 관리자인 여행 ID 목록이다.
+관리자인 여행이 없으면 서버는 첫 조건을 뺀다.
+서버는 탈퇴 트랜잭션에서 회원 행을 잠그고 관리자인 여행의 `trip.deleted_at`을 기록한 뒤, 참여 정보를 탈퇴로 바꾸기 전에 이 쿼리를 실행한다.
+
+```sql
+-- 탈퇴 회원의 지출 초안과 관리자인 여행의 모든 지출 초안 삭제
+DELETE FROM expense_draft
+WHERE id IN (
+    SELECT d.id
+    FROM expense_draft d
+    WHERE d.trip_id = ANY(:administered_trip_ids)
+       OR d.created_by_trip_member_id IN (
+           SELECT tm.id
+           FROM trip_member tm
+           WHERE tm.member_id = :member_id
+       )
+    ORDER BY d.id
+    FOR UPDATE OF d
+);
+```
+
+### 트랜잭션과 동시성
+
+- 지출 초안 생성 트랜잭션은 회원 행, `trip` 행의 순서로 `SELECT ... FOR SHARE` 잠금을 얻는다.
+- 서버는 두 잠금을 얻은 뒤에 회원 상태, 여행 확정과 요청자의 참여 상태를 읽고, 잠금 전에 읽은 값을 쓰지 않는다.
+- 회원 행 잠금은 생성을 회원 탈퇴와 차례로 처리하게 한다. 탈퇴 트랜잭션이 회원 행을 `FOR NO KEY UPDATE`로 먼저 잠그기 때문이다.
+- `trip` 행 잠금은 생성을 여행 나가기, 여행 삭제, 관리자 탈퇴와 차례로 처리하게 한다. 세 요청이 `trip` 행을 잠그거나 바꾸기 때문이다.
+- 여행 나가기는 `trip` 행을 잠근 뒤에 나가는 회원의 지출 초안을 삭제한다.
+- 여행 나가기에서 서버는 지출 초안을 삭제한 뒤 참여 정보를 `FOR NO KEY UPDATE`로 읽어 참여 중인지 확인하고 `LEFT`로 바꾼다. 참여 정보를 잠그지 않고 먼저 읽으면 같은 회원의 탈퇴가 커밋한 뒤 나가기가 읽어 둔 값으로 행 전체를 다시 쓴다. 그러면 나가기가 탈퇴 상태와 비운 여행방 닉네임을 되돌린다.
+- 여행 삭제는 `trip.deleted_at`을 기록한 뒤에 그 여행의 지출 초안을 삭제한다.
+- 회원 탈퇴는 회원 행을 잠그고 관리자인 여행의 `trip.deleted_at`을 기록한 뒤에 지출 초안을 삭제한다.
+- 서버는 탈퇴 회원이 저장한 지출 초안과 관리자인 여행의 지출 초안을 한 쿼리로 삭제한 뒤 참여 정보를 바꾼다.
+- 여러 지출 초안을 삭제하는 쿼리는 대상 행을 지출 초안 ID 오름차순으로 잠근 뒤 삭제한다. `trip_member`를 하위 쿼리로 읽는 쿼리는 `FOR UPDATE OF d`로 지출 초안 행만 잠근다. 두 범위를 나눠 삭제하면 서로의 여행에 지출 초안을 저장한 두 관리자가 동시에 탈퇴할 때 반대 순서로 잠가 교착이 난다.
+- `expenseDraftId`를 보낸 지출 생성은 지출 행을 저장하기 전에 지출 초안을 삭제한다. 지출 행을 먼저 저장하면 외래 키 검사가 기록자의 `trip_member` 행을 잠근 뒤에 지출 초안을 기다린다. 그러면 지출 초안을 먼저 잠그고 참여 정보를 바꾸는 같은 회원의 탈퇴와 교착이 난다.
+- 삭제를 잠금이나 `trip` 변경보다 먼저 실행하면 아직 커밋하지 않은 생성 요청의 지출 초안이 삭제되지 않고 남는다.
+- 생성이 먼저 커밋되면 뒤에 실행하는 나가기, 삭제나 탈퇴가 그 지출 초안을 삭제한다.
+- 나가기, 삭제나 탈퇴가 먼저 커밋되면 서버는 잠금을 얻은 뒤 읽은 상태로 생성을 거절한다.
+- `FOR SHARE` 잠금은 서로 충돌하지 않으므로 서버는 같은 여행의 지출 초안 생성 요청을 서로 기다리게 하지 않는다.
+- 서버는 고유키를 미리 조회한 결과만으로 같은 키의 동시 요청을 막지 않고 `uq_expense_draft_idempotency_key` 제약으로 막는다.
+- 고유키 중복으로 저장에 실패하면 서버는 그 트랜잭션을 롤백하고 새 트랜잭션에서 고유키로 지출 초안을 다시 조회한다.
+- 같은 키의 동시 요청 중 늦게 저장하려던 요청에 서버는 재요청과 같은 응답을 보낸다.
+- 서버는 지출 초안의 수정과 삭제를 행 잠금 조회 없이 조건부 UPDATE나 DELETE 한 번으로 실행한다.
+- 서버는 수정과 삭제의 결과를 영향 행 수로 정한다.
+- 같은 지출 초안의 수정 요청이 동시에 오면 서버는 나중에 커밋한 요청의 값을 남긴다.
+- 지출 저장이 롤백되면 서버는 같은 트랜잭션에서 실행한 지출 초안 삭제도 롤백한다.
+- 서버는 지출 초안 하나로 지출을 한 건만 만들도록 막지 않는다. 같은 저장의 중복 반영은 [지출 생성 멱등성](#지출-생성-멱등성)의 고유키로 막는다.
+
+### 실패 처리
+
+- `Idempotency-Key`가 없거나 UUID 형식이 아니면 서버는 `400`으로 거절한다.
+- `name`이 없거나 보낸 값의 형식이나 범위가 맞지 않으면 서버는 지출 초안을 저장하지 않고 `400`으로 거절한다.
+- 참여자 ID를 `BIGINT` 범위의 양의 정수로 읽을 수 없으면 서버는 `400`으로 거절한다.
+- 정의하지 않은 필드를 받으면 서버는 지출 초안을 저장하지 않고 `400`으로 거절한다.
+- 잠금을 얻은 뒤 읽은 회원이 탈퇴했으면 서버는 여행 참여와 같이 `401`로 거절한다.
+- 잠금을 얻은 뒤 읽은 여행이 삭제됐으면 서버는 `404`로 거절한다.
+- 잠금을 얻은 뒤 읽은 요청자가 참여 중이 아니면 서버는 `403`으로 거절한다.
+- 다른 회원이나 다른 여행의 지출 초안에 쓴 고유키이면 서버는 그 지출 초안을 반환하지 않고 `409 EXPENSE_IDEMPOTENCY_KEY_REUSED`로 거절한다.
+- 고유키로 찾은 지출 초안이 없고 잠금을 얻은 뒤 읽은 여행이 확정 전이면 서버는 `409 EXPENSE_TRIP_NOT_CONFIRMED`로 거절한다.
+- 위반한 제약이 `uq_expense_draft_idempotency_key`일 때만 서버는 고유키 중복으로 판단한다.
+- 고유키 중복 뒤 다시 조회했을 때 지출 초안 행이 없으면 서버는 `409 EXPENSE_IDEMPOTENCY_KEY_REUSED`로 거절한다.
+- 서버는 잠금을 얻지 않은 재조회 트랜잭션에서 지출 초안을 저장하지 않는다.
+- 수정이나 삭제의 영향 행이 0건이면 서버는 `404`로 거절한다.
+- 다른 회원의 지출 초안 ID를 받으면 서버는 지출 초안이 있는지 알리지 않고 `404`로 거절한다.
+- 지출 생성 요청의 지출 초안 삭제가 0건이면 서버는 오류로 응답하지 않는다.
+- 지출 생성 요청이 검증이나 저장에 실패하면 서버는 지출 초안을 삭제하지 않는다.
+
+### 검증
+
+- 지출명만 보낸 생성 요청을 받으면 서버는 `expense_draft` 한 행을 저장하고 `expense`에는 행을 만들지 않는다.
+- 지출명이 없거나 공백뿐인 생성 요청을 받으면 서버는 행을 저장하지 않고 `400`을 반환한다.
+- `splitType`이 `EQUAL`인데 `items`를 보낸 요청도 서버는 지출 초안으로 저장한다.
+- 정수부가 11자리인 금액을 받으면 서버는 행을 저장하지 않고 `400`을 반환한다.
+- 원소가 11개인 `tripMemberIds`를 받으면 서버는 행을 저장하지 않고 `400`을 반환한다.
+- 확정 전 여행에 생성을 요청하면 서버는 `409 EXPENSE_TRIP_NOT_CONFIRMED`를 반환한다.
+- 커밋한 뒤 응답을 받지 못한 생성 요청을 같은 고유키로 다시 보내면 서버는 행을 추가로 저장하지 않는다.
+- 같은 고유키의 생성 요청이 동시에 오면 서버는 행을 한 건만 저장한다.
+- 다른 회원이 사용한 고유키로 생성을 요청하면 서버는 `409 EXPENSE_IDEMPOTENCY_KEY_REUSED`를 반환한다.
+- 지출 초안을 삭제한 뒤 같은 고유키로 생성을 요청하면 서버는 새 행을 저장한다.
+- 참여하지 않은 회원이 확정 전 여행에 생성을 요청하면 서버는 `409`가 아닌 `403`을 반환한다.
+- 지출 초안을 저장해도 서버는 지출 목록과 참여자의 누적액을 바꾸지 않는다.
+- 다른 참여자의 지출 초안 ID로 상세, 수정이나 삭제를 요청하면 서버는 `404`를 반환하고 행을 바꾸지 않는다.
+- 관리자가 지출 초안 목록을 요청하면 서버는 관리자 본인이 저장한 지출 초안만 반환한다.
+- 지출 초안을 수정하면 서버는 행을 늘리지 않고 같은 행의 `updated_at`을 바꾼다.
+- 일부 필드를 생략해 수정하면 서버는 그 컬럼의 기존 값을 NULL이나 빈 배열로 바꾼다.
+- `expenseDraftId`를 보낸 지출 생성이 성공하면 서버는 그 지출 초안 행을 삭제한다.
+- `expenseDraftId`를 보낸 지출 생성이 금액 검증에 실패하면 서버는 그 지출 초안 행을 남긴다.
+- 이미 삭제한 지출 초안의 ID를 `expenseDraftId`로 보내도 서버는 지출을 저장한다.
+- 회원이 여행을 나가면 서버는 그 회원의 지출 초안만 삭제하고 다른 참여자의 지출 초안을 남긴다.
+- 지출 초안만 있는 여행의 삭제를 요청하면 서버는 여행을 삭제하고 그 여행의 지출 초안 행을 모두 삭제한다.
+- 회원이 탈퇴하면 서버는 그 회원이 여러 여행에 저장한 지출 초안 행을 모두 삭제한다.
+- 관리자가 탈퇴하면 서버는 그 관리자의 여행에 다른 참여자가 저장한 지출 초안 행도 삭제한다.
+- 지출 초안 생성과 여행 나가기가 동시에 오면 서버는 나간 회원의 지출 초안 행을 남기지 않는다.
+- 지출 초안 생성과 회원 탈퇴가 동시에 오면 서버는 탈퇴 회원의 지출 초안 행을 남기지 않는다.
+- 다른 참여자의 지출 초안 생성과 관리자 탈퇴가 동시에 오면 서버는 삭제한 여행에 지출 초안 행을 남기지 않는다.
+- 서버는 내 지출 초안 목록에서 같은 여행의 지출 초안을 이어서 반환하고, 최근에 만든 여행의 지출 초안을 먼저 반환한다.

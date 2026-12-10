@@ -89,6 +89,7 @@ sequenceDiagram
 
 - 여행 확정이나 인원이 바뀌는 요청이 오면 서버는 같은 트랜잭션에서 `trip` 행을 `SELECT ... FOR NO KEY UPDATE`로 먼저 잠근다. 근거: [Issue #25](https://github.com/JECT-Study/Billit-5th-Docs/issues/25)
 - 서버는 `trip` 행을 잠근 뒤에 확정 상태와 등록된 참여자 수를 확인한다.
+- 여행 나가기는 `trip` 행을 잠근 뒤에 지출 초안을 삭제하고 나가는 회원의 참여 정보를 `FOR NO KEY UPDATE`로 읽는다. 여행 삭제는 `trip.deleted_at`을 기록한 뒤에 지출 초안을 삭제한다([지출 초안](expense.md#지출-초안)).
 - 서버는 `trip` 행 잠금을 기다리는 시간에 `lock_timeout` 상한을 둔다.
 - 개발 환경에서 여행 확정의 잠금 대기 상한 2초를 시험하고 정상 요청이 중단되는지 확인한 뒤 운영 상한을 정한다. 근거: [Issue #111 논의 결과](https://github.com/JECT-Study/Billit-5th-Docs/issues/111)
 - 같은 여행방 닉네임의 저장 요청이 동시에 오면 서버는 `UNIQUE (trip_id, trip_nickname)` 제약으로 한 건만 저장한다.
