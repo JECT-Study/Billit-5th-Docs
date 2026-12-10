@@ -68,6 +68,7 @@ sequenceDiagram
 | `trip` | 탈퇴 회원이 관리자인 여행 | 탈퇴 즉시 | `deleted_at`을 기록함 |
 | `settlement` | 탈퇴 회원이 관리자인 여행의 `DRAFT` | 탈퇴 즉시 | 지출 점유를 풀고 `deleted_at`을 기록함 |
 | `settlement_expense`, `settlement_expense_share` | `COMPLETED`, `CANCELED` 정산에서 탈퇴 회원이 결제한 포함 지출 | 탈퇴 즉시 | 포함 지출 행과 그 부담액 행을 삭제함 |
+| `settlement_expense_share` | `COMPLETED`, `CANCELED` 정산에서 다른 참여자가 결제한 포함 지출의 탈퇴 회원 부담액 | 탈퇴 즉시 | 행을 삭제함 |
 | `transfer` | `COMPLETED`, `CANCELED` 정산에서 탈퇴 회원이 송금인이나 수령인인 송금 관계 | 탈퇴 즉시 | 행을 삭제함 |
 | `withdrawal_reason` | 회원이 고른 사유 | 탈퇴 즉시 | 사유마다 행을 저장함 |
 | `apple_refresh_token` | Apple 로그인 회원의 토큰 | 탈퇴를 커밋한 뒤 | Apple이 해지를 성공으로 응답하면 행을 삭제함 |
@@ -117,6 +118,7 @@ sequenceDiagram
 ## 검증
 
 - 회원이 탈퇴하면 서버는 그 회원이 결제한 `COMPLETED` 정산의 포함 지출 행과 부담액 행을 삭제한다.
+- 회원이 탈퇴하면 서버는 `COMPLETED` 정산에서 다른 참여자가 결제한 포함 지출의 그 회원 부담액 행을 삭제한다.
 - 회원이 탈퇴하면 서버는 그 회원이 송금인이나 수령인인 `CANCELED` 정산의 송금 관계를 삭제한다.
 - 탈퇴 회원의 기록을 삭제한 정산에는 서버가 `records_deleted_at`을 기록한다.
 - 탈퇴일로부터 90일이 지나지 않은 동안 서버는 `IN_PROGRESS` 정산에서 탈퇴 회원이 결제한 포함 지출 행을 유지한다.
