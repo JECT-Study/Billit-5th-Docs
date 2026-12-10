@@ -2,17 +2,20 @@
 
 ## 개요
 
-이 설계서는 회원 행의 저장 구조와 회원이 탈퇴할 때 서버가 데이터를 삭제하고 보존하는 처리를 다룬다.
+이 설계서는 회원 행의 저장 구조, 프로필 이미지의 저장과 변경, 회원이 탈퇴할 때 서버가 데이터를 삭제하고 보존하는 처리를 다룬다.
 가입 중 회원 행과 가입 전용 토큰은 [인증 설계서](authentication.md#가입-전용-토큰)를 따른다.
 업무 규칙은 [유저 정책서](../policy/user.md)를 따른다.
 
-## 저장 데이터
+## 회원과 탈퇴
+
+### 저장 데이터
 
 | 이름 | 타입 | 제약 | 뜻 |
 | --- | --- | --- | --- |
 | `member.social_provider` | `auth_provider` | NOT NULL | 소셜 제공자. `GOOGLE`, `APPLE`, `KAKAO` 중 하나 |
 | `member.social_provider_user_id` | `VARCHAR(255)` | NULL | 제공자 내부 사용자 ID. NULL이면 탈퇴 처리로 지운 회원임 |
 | `member.nickname` | `VARCHAR(10)` | NULL | 계정 닉네임. NULL이면 가입 중이거나 탈퇴 회원임 |
+| `member.profile_image_key` | `VARCHAR(255)` | NULL | 프로필 이미지의 Object Storage 객체 키. NULL이면 미등록이거나 탈퇴 회원임 |
 | `member.status` | `member_status` | NOT NULL | 회원 상태. `PENDING`, `ACTIVE`, `WITHDRAWN` 중 하나 |
 | `member.withdrawn_at` | `TIMESTAMPTZ` | NULL | 탈퇴 시각. NULL이면 탈퇴하지 않은 회원임 |
 | `withdrawal_reason.id` | `UUID` | NOT NULL | 사유 행 ID. 저장 순서가 드러나지 않는 무작위 값 |
@@ -23,6 +26,7 @@
 
 - `member`에는 `UNIQUE (social_provider, social_provider_user_id)` 제약을 둔다. `social_provider_user_id`가 NULL인 행끼리는 중복을 허용한다.
 - 서버는 계정 닉네임의 중복을 허용한다. 여행에서는 [여행방 닉네임](../policy/trip.md#여행방-닉네임)을 쓴다.
+- 서버는 `member`에 만료되는 URL 대신 Object Storage 객체 키만 저장한다. 근거: [Issue #57 논의 결과](https://github.com/JECT-Study/Billit-5th-Docs/issues/57)
 - `member`에는 이름과 나이 컬럼을 두지 않는다. 가입할 때 이름과 나이를 입력받지 않는다([가입 입력 항목](../policy/user.md#가입-입력-항목)).
 - `withdrawal_reason`에는 회원 ID, 여행 ID와 같이 탈퇴 회원을 찾을 수 있는 값을 두지 않는다.
 - 서버는 `withdrawal_id`를 탈퇴할 때마다 임의로 만들고, 회원 ID나 탈퇴 시각에서 만들지 않는다.
@@ -32,7 +36,7 @@
 - 회원이 사유를 여러 개 고르면 서버는 사유마다 한 행을 저장하고 같은 `withdrawal_id`를 넣는다. 탈퇴 건수는 `withdrawal_id`의 개수로 센다.
 - `other_reason_text`는 `reason = ETC`인 행에만 값이 있다.
 
-## 처리 흐름
+### 처리 흐름
 
 다음은 회원 탈퇴 요청의 호출 순서다.
 
@@ -43,6 +47,7 @@ sequenceDiagram
     participant Server as 서버
     participant DB as DB
     participant Apple as Apple
+    participant Storage as Object Storage
 
     App->>Server: POST /api/v1/me/withdrawal
     Server->>DB: BEGIN
@@ -51,12 +56,15 @@ sequenceDiagram
     Server->>DB: 탈퇴 즉시 바꾸는 행 변경 (trip, trip_member는 정산 행 다음)
     alt 변경 성공
         Server->>DB: COMMIT
-        Server-->>App: 204 No Content
         opt Apple 로그인 회원
             Server->>Apple: POST /auth/revoke
             Apple-->>Server: 해지 결과
             Server->>DB: 해지 성공 때 Apple Refresh Token 삭제
         end
+        opt 프로필 이미지를 등록한 회원
+            Server->>Storage: 프로필 이미지 삭제
+        end
+        Server-->>App: 204 No Content
     else 변경 실패
         Server->>DB: ROLLBACK
         Server-->>App: 오류 응답
@@ -96,34 +104,39 @@ sequenceDiagram
 - 서버는 조회할 때 보존 기간을 계산하지 않는다. 탈퇴일로부터 90일이 지난 기록은 그 뒤 첫 배치가 삭제하므로, 배치 전까지 하루 안의 기간 동안 응답에 남을 수 있다.
 - 서버 배치는 보존 기간이 끝난 기록을 매일 삭제한다.
 - Apple 로그인 회원이 탈퇴하면 서버는 저장한 Apple Refresh Token으로 Apple 토큰 해지 API(`/auth/revoke`)를 호출한다. 토큰의 저장 구조는 [소셜 로그인](authentication.md#소셜-로그인)을 따른다.
+- 프로필 이미지를 등록한 회원이 탈퇴하면 서버는 탈퇴 직전의 `member.profile_image_key`가 가리키던 파일을 Object Storage에서 삭제한다.
 - 서버는 개인 정산서를 저장하지 않고, 정산과 송금 데이터로 조회할 때마다 만든다.
 - 서버는 탈퇴 회원의 개인 정산서를 [공동 기록 표시 기준](../policy/user.md#공동-기록과-미완료-정산)에 따라 다른 참여자에게 반환하지 않는다.
 
-## 트랜잭션과 동시성
+### 트랜잭션과 동시성
 
 - 서버는 탈퇴 즉시 바꾸는 행을 한 트랜잭션에서 바꾼다.
 - 탈퇴 트랜잭션은 회원 행을 `FOR NO KEY UPDATE`로 먼저 잠그고, 관련 정산 행을 `trip`, `trip_member` 행보다 먼저 잠근다. 근거: [Issue #184 논의 결과](https://github.com/JECT-Study/Billit-5th-Docs/issues/184)
 - 탈퇴 트랜잭션은 관련 정산 행을 정산 ID 오름차순으로 잠근다.
 - 서버는 정산 행을 잠근 뒤 다시 읽은 정산 상태로 탈퇴 즉시 삭제할 행을 정한다.
 - 서버는 Apple 토큰 해지 API를 탈퇴 트랜잭션을 커밋한 뒤 트랜잭션 밖에서 호출한다.
+- 서버는 탈퇴 트랜잭션을 커밋한 뒤 트랜잭션 밖에서 프로필 이미지 파일을 삭제한다.
 - 여행 참여는 회원 행을 `FOR SHARE`로 먼저 잠근다. 탈퇴가 먼저 커밋되면 참여는 탈퇴 회원으로 보고 거절하므로 탈퇴 회원의 참여자 행이 남지 않는다.
 - 배치는 정산 하나의 탈퇴 회원 기록 삭제와 `records_deleted_at` 기록을 한 트랜잭션에서 한다.
 - 배치가 `IN_PROGRESS` 정산의 기록을 삭제한 뒤 확인하지 않은 송금 관계가 남지 않으면, 서버는 같은 트랜잭션에서 그 정산을 `COMPLETED`로 바꾸고 남은 탈퇴 회원 기록도 삭제한다.
 - 배치는 정산 행을 잠근 뒤 그 정산의 스냅샷과 송금 관계를 삭제한다.
 - 배치는 탈퇴 회원이 결제한 지출의 포함 지출 행을 지출 행보다 먼저 삭제한다.
 
-## 실패 처리
+### 실패 처리
 
 - 탈퇴 트랜잭션이 실패하면 서버는 탈퇴 즉시 바꾸는 변경을 모두 롤백한다.
 - 탈퇴 트랜잭션이 실패하면 서버는 Apple 토큰 해지 API를 호출하지 않는다.
+- 탈퇴 트랜잭션이 실패하면 서버는 프로필 이미지 파일을 삭제하지 않는다.
 - Apple이 해지를 거절하거나 응답하지 않아도 서버는 탈퇴를 되돌리지 않는다.
 - Apple이 해지를 거절하거나 응답하지 않으면 서버는 저장한 Apple Refresh Token을 삭제하지 않는다.
 - 탈퇴 회원의 Apple Refresh Token이 남아 있으면 서버 배치는 매일 해지를 다시 요청한다.
 - 다시 요청한 해지를 Apple이 성공으로 응답하면 서버는 Apple Refresh Token을 삭제한다.
 - 저장한 Apple Refresh Token을 복호화하지 못하면 서버는 해지를 요청하지 않고 그 토큰을 즉시 삭제한다.
 - 복호화하지 못한 토큰을 삭제하면 서버는 경보를 보내는 오류 로그를 남긴다.
+- 프로필 이미지 파일을 삭제하지 못해도 서버는 탈퇴를 되돌리지 않는다.
+- 프로필 이미지 파일을 삭제하지 못하면 서버는 경고 로그를 남긴다.
 
-## 검증
+### 검증
 
 - 회원이 탈퇴하면 서버는 그 회원이 결제한 `COMPLETED` 정산의 포함 지출 행과 부담액 행을 삭제한다.
 - 회원이 탈퇴하면 서버는 `COMPLETED` 정산에서 다른 참여자가 결제한 포함 지출의 그 회원 부담액 행을 삭제한다.
@@ -141,3 +154,104 @@ sequenceDiagram
 - Apple이 해지를 거절해도 서버는 탈퇴를 완료한다.
 - Apple이 해지를 거절하면 서버는 Apple Refresh Token을 남긴다.
 - 복호화할 수 없는 Apple Refresh Token이 있는 회원이 탈퇴하면 서버는 그 토큰을 삭제한다.
+- 프로필 이미지를 등록한 회원이 탈퇴하면 서버는 `profile_image_key`를 NULL로 비운다.
+- 프로필 이미지를 등록한 회원이 탈퇴하면 서버는 그 이미지 파일을 삭제한다.
+- 프로필 이미지 파일을 삭제하지 못해도 서버는 탈퇴를 완료한다.
+- 탈퇴 트랜잭션이 롤백되면 서버는 프로필 이미지 파일을 삭제하지 않는다.
+
+## 프로필 이미지
+
+서버는 회원이 업로드한 프로필 이미지를 Object Storage의 비공개 버킷에 저장한다.
+프로필을 조회하거나 이미지를 변경할 때마다 이미지 URL을 새로 만든다.
+앱은 Object Storage에 직접 업로드하지 않고 이미지를 서버로 보낸다.
+허용 형식, 용량과 오류 응답은 [프로필 이미지 변경 API](../api-spec/user.md#user-05-프로필-이미지-변경)를, 업무 규칙은 [유저 정책서](../policy/user.md#프로필-이미지)를 따른다.
+
+### 처리 흐름
+
+다음은 프로필 이미지 변경 요청의 호출 순서다.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant App as 앱
+    participant Server as 서버
+    participant Storage as Object Storage
+    participant DB as DB
+
+    App->>Server: PUT /api/v1/me/profile-image
+    Server->>Server: 빈 파일, 용량과 실제 형식 검사
+    Server->>Storage: 새 객체 키로 이미지 업로드
+    Server->>DB: BEGIN
+    Server->>DB: 가입 완료 회원 행 SELECT FOR NO KEY UPDATE
+    Server->>DB: profile_image_key를 새 객체 키로 변경
+    alt 변경 성공
+        Server->>DB: COMMIT
+        opt 이전 이미지 있음
+            Server->>Storage: 이전 이미지 삭제
+        end
+        Server-->>App: 200 새 이미지 URL
+    else 변경 실패
+        Server->>DB: ROLLBACK
+        Server->>Storage: 새 이미지 삭제
+        Server-->>App: 오류 응답
+    end
+```
+
+- 서버는 객체 키를 `profile-images/{회원 ID}/{UUID}.{확장자}` 형식으로 만든다.
+- UUID는 요청마다 새로 만드는 무작위 값이다.
+- 확장자는 서버가 판단한 형식에 따라 `jpg`, `png`, `webp` 중 하나다.
+- 서버는 원본 파일명을 객체 키에 쓰지 않는다.
+- 서버는 Part의 Content-Type이 아니라 판단한 형식의 미디어 타입으로 이미지를 저장한다.
+- 서버는 이미지 URL을 만들 때 객체 키에 1시간 동안 유효한 읽기 서명을 붙인다.
+- 서버는 이미지 URL을 만들 때 Object Storage에 요청하지 않는다.
+- 프로필 이미지를 등록하지 않은 회원이 내 프로필을 조회하면 서버는 이미지 URL을 만들지 않고 `null`을 반환한다.
+
+### 트랜잭션과 동시성
+
+- Object Storage에 이미지를 업로드하는 동안 서버는 DB 트랜잭션을 열지 않는다.
+- 서버는 이미지를 업로드한 뒤 트랜잭션에서 회원 행을 `FOR NO KEY UPDATE`로 잠근다.
+- 잠근 회원 행이 가입 완료(`ACTIVE`) 상태이면 서버는 `profile_image_key`를 새 객체 키로 변경한다.
+- 서버는 잠근 회원 행의 기존 `profile_image_key`를 이전 이미지의 객체 키로 읽는다.
+- 서버는 트랜잭션을 커밋한 뒤 이전 이미지 파일을 삭제한다.
+- 같은 회원의 변경 요청이 겹치면 서버는 회원 행 잠금으로 요청의 순서를 정한다.
+- 같은 회원의 변경 요청이 겹치면 서버는 마지막에 커밋한 요청의 이미지만 남긴다.
+- 이미지를 업로드하는 동안 탈퇴가 먼저 커밋되면 서버는 이미지 변경을 `401 COMMON_UNAUTHORIZED`로 거절한다.
+- 탈퇴가 먼저 커밋되어 이미지 변경을 거절하면 서버는 새로 업로드한 이미지를 삭제한다.
+- 이미지 변경이 먼저 커밋되면 서버는 탈퇴할 때 변경된 이미지 파일을 삭제한다.
+
+### 실패 처리
+
+- 검사에 실패하면 서버는 `400`, `413` 또는 `415`로 거절한다.
+- 검사에 실패하면 서버는 Object Storage와 DB를 호출하지 않는다.
+- 업로드에 실패하면 서버는 `profile_image_key`를 바꾸지 않는다.
+- Object Storage를 쓸 수 없거나 일시 장애가 있어 업로드에 실패하면 서버는 `503 COMMON_SERVICE_UNAVAILABLE`로 응답한다.
+- 가입 완료 상태의 회원 행을 찾지 못하면 서버는 트랜잭션을 롤백한다.
+- 가입 완료 상태의 회원 행을 찾지 못하면 서버는 `401 COMMON_UNAUTHORIZED`로 거절한다.
+- DB 오류로 `profile_image_key`를 바꾸지 못하면 서버는 트랜잭션을 롤백한다.
+- 트랜잭션을 롤백하면 서버는 새로 업로드한 이미지를 삭제한다.
+- 새로 업로드한 이미지를 삭제하지 못해도 서버는 원래 오류로 응답한다.
+- 새로 업로드한 이미지를 삭제하지 못하면 서버는 경고 로그를 남긴다.
+- 이전 이미지를 삭제하지 못해도 서버는 `200`과 새 이미지 URL을 반환한다.
+- 이전 이미지를 삭제하지 못하면 서버는 경고 로그를 남긴다.
+- Object Storage를 쓸 수 없는 환경에서도 프로필 이미지를 등록하지 않은 회원이 내 프로필을 조회하면 서버는 `200`과 `null`을 반환한다.
+- Object Storage를 쓸 수 없는 환경에서 프로필 이미지를 등록한 회원이 내 프로필을 조회하면 서버는 `503 COMMON_SERVICE_UNAVAILABLE`로 응답한다.
+
+### 검증
+
+- 이미지가 정확히 5 MiB(5,242,880바이트)이면 서버는 `profile_image_key`를 새 객체 키로 바꾼다.
+- 이미지가 5 MiB보다 1바이트 크면 서버는 `413 USER_PROFILE_IMAGE_TOO_LARGE`로 거절한다.
+- Part의 Content-Type이 `image/jpeg`여도 파일 내용이 JPEG, PNG, WebP가 아니면 서버는 `415 USER_PROFILE_IMAGE_UNSUPPORTED`로 거절한다.
+- 검사에 실패하면 서버는 이전 프로필 이미지를 유지한다.
+- 검사에 실패하면 서버는 Object Storage에 이미지를 업로드하지 않는다.
+- 업로드에 실패하면 서버는 이전 프로필 이미지를 유지한다.
+- 업로드에 실패하면 서버는 `503 COMMON_SERVICE_UNAVAILABLE`로 응답한다.
+- 새 이미지로 바꾸면 서버는 이전 이미지 파일을 삭제한다.
+- `profile_image_key` 변경이 실패하면 서버는 새로 업로드한 이미지를 삭제한다.
+- 이전 이미지를 삭제하지 못해도 서버는 `200`과 새 이미지 URL을 반환한다.
+- 같은 회원이 이미지를 동시에 바꾸면 서버는 마지막에 커밋한 요청의 이미지만 남긴다.
+- 이미지를 업로드하는 동안 탈퇴가 먼저 커밋되면 서버는 `401 COMMON_UNAUTHORIZED`로 거절한다.
+- 탈퇴가 먼저 커밋되어 이미지 변경을 거절하면 서버는 새로 업로드한 이미지를 삭제한다.
+- 이미지 변경이 먼저 커밋된 뒤 탈퇴하면 서버는 변경된 이미지 파일을 삭제한다.
+- 프로필 이미지를 등록한 회원이 내 프로필을 조회하면 서버는 1시간 동안 유효한 이미지 URL을 반환한다.
+- Object Storage를 쓸 수 없는 환경에서 프로필 이미지를 등록하지 않은 회원이 내 프로필을 조회하면 서버는 `200`과 `null`을 반환한다.
+- Object Storage를 쓸 수 없는 환경에서 프로필 이미지를 등록한 회원이 내 프로필을 조회하면 서버는 `503 COMMON_SERVICE_UNAVAILABLE`로 응답한다.
