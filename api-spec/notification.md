@@ -297,7 +297,9 @@ HTTP `200 OK`를 반환한다.
 `message`의 회원이 탈퇴했으면 서버는 그 회원을 `탈퇴한 사용자 N`으로 표시한다([알림 문구](../policy/notification.md#알림-문구)).
 
 앱은 `type`에 따라 [알림 종류](../policy/notification.md#알림-종류)의 화면을 연다.
-`tripAvailable`이 `false`인 지출 등록 알림을 누르면 앱은 여행에 들어갈 수 없다고 안내하고 지출 상세를 열지 않는다.
+`tripAvailable`이 `false`이면 앱은 여행의 화면을 열지 않는다.
+이때 정산 알림이면 앱은 `settlementId`의 정산서를 내 정산 내역에서 연다.
+이때 지출 등록 알림이면 앱은 여행에 들어갈 수 없다고 안내한다([알림함](../policy/notification.md#알림함)).
 
 ## 공통 모델
 
