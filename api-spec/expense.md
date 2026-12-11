@@ -16,6 +16,13 @@
   - [EXP-08 지출 삭제](#exp-08-지출-삭제)
 - [영수증 인식 API](#영수증-인식-api)
   - [EXP-09 영수증 인식](#exp-09-영수증-인식)
+- [지출 임시저장본 API](#지출-임시저장본-api)
+  - [EXP-10 지출 임시저장본 생성](#exp-10-지출-임시저장본-생성)
+  - [EXP-11 지출 임시저장본 목록](#exp-11-지출-임시저장본-목록)
+  - [EXP-12 지출 임시저장본 상세](#exp-12-지출-임시저장본-상세)
+  - [EXP-13 지출 임시저장본 수정](#exp-13-지출-임시저장본-수정)
+  - [EXP-14 지출 임시저장본 삭제](#exp-14-지출-임시저장본-삭제)
+  - [EXP-15 내 지출 임시저장본 목록](#exp-15-내-지출-임시저장본-목록)
 - [공통 모델](#공통-모델)
   - [ExpenseSummary](#expensesummary)
   - [ExpenseDetail](#expensedetail)
@@ -27,6 +34,11 @@
   - [LockExpiry](#lockexpiry)
   - [RecognitionResult](#recognitionresult)
   - [RecognizedItem](#recognizeditem)
+  - [ExpenseDraftSummary](#expensedraftsummary)
+  - [ExpenseDraft](#expensedraft)
+  - [ExpenseDraftItem](#expensedraftitem)
+  - [ExpenseDraftInput](#expensedraftinput)
+  - [ExpenseDraftItemInput](#expensedraftiteminput)
 - [오류 코드](#오류-코드)
 
 ## 문서 범위
@@ -50,8 +62,14 @@ API 식별자는 화면 정의서 식별자와 별개다.
 | [지출 수정](#exp-07-지출-수정) | `PUT` | `/api/v1/trips/{tripId}/expenses/{expenseId}` | 지출 기록자 또는 여행 관리자, 본인의 수정 잠금 필요 | `updateExpense` |
 | [지출 삭제](#exp-08-지출-삭제) | `DELETE` | `/api/v1/trips/{tripId}/expenses/{expenseId}` | 지출 기록자 또는 여행 관리자 | `deleteExpense` |
 | [영수증 인식](#exp-09-영수증-인식) | `POST` | `/api/v1/trips/{tripId}/receipt-recognitions` | 여행 참여자 (여행 확정 후) | `recognizeReceipt` |
+| [지출 임시저장본 생성](#exp-10-지출-임시저장본-생성) | `POST` | `/api/v1/trips/{tripId}/expense-drafts` | 여행 참여자 (여행 확정 후) | `createExpenseDraft` |
+| [지출 임시저장본 목록](#exp-11-지출-임시저장본-목록) | `GET` | `/api/v1/trips/{tripId}/expense-drafts` | 여행 참여자 | `listExpenseDrafts` |
+| [지출 임시저장본 상세](#exp-12-지출-임시저장본-상세) | `GET` | `/api/v1/trips/{tripId}/expense-drafts/{expenseDraftId}` | 여행 참여자 (본인 지출 임시저장본) | `getExpenseDraft` |
+| [지출 임시저장본 수정](#exp-13-지출-임시저장본-수정) | `PUT` | `/api/v1/trips/{tripId}/expense-drafts/{expenseDraftId}` | 여행 참여자 (본인 지출 임시저장본) | `updateExpenseDraft` |
+| [지출 임시저장본 삭제](#exp-14-지출-임시저장본-삭제) | `DELETE` | `/api/v1/trips/{tripId}/expense-drafts/{expenseDraftId}` | 여행 참여자 (본인 지출 임시저장본) | `deleteExpenseDraft` |
+| [내 지출 임시저장본 목록](#exp-15-내-지출-임시저장본-목록) | `GET` | `/api/v1/me/expense-drafts` | 로그인 필요 | `listMyExpenseDrafts` |
 
-operationId는 백엔드 OpenAPI [`expense.yml`](https://github.com/JECT-Study/Billit-5th-Server/blob/develop/src/main/resources/api-docs/domains/expense.yml)의 이름이다.
+operationId는 백엔드 OpenAPI [`expense.yml`](https://github.com/JECT-Study/Billit-5th-Server/blob/develop/src/main/resources/api-docs/domains/expense.yml)의 이름과 맞춘다.
 
 서버가 참여자별 부담액과 원화 환산액을 계산하며, 저장 요청에는 계산 결과를 넣지 않는다. 근거: [Issue #82 논의 결과](https://github.com/JECT-Study/Billit-5th-Docs/issues/82)
 저장 요청에는 할인 후 결제액을 넣고, 할인 전 총액은 서버가 계산한다. 근거: [PR #160](https://github.com/JECT-Study/Billit-5th-Docs/pull/160)
@@ -60,8 +78,9 @@ operationId는 백엔드 OpenAPI [`expense.yml`](https://github.com/JECT-Study/B
 
 탈퇴 회원의 결제 목록은 표시 이름과 금액만 제공하고 상세 품목과 개인 정산서는 노출하지 않는다.
 
-1차 MVP에서는 입력 중인 지출을 앱이 기기에만 저장하므로 임시 저장 API를 두지 않는다([입력과 저장](../policy/expense.md#입력과-저장)).
+회원이 `임시저장`으로 저장한 입력값은 [지출 임시저장본 API](#지출-임시저장본-api)로 저장하고 조회한다([임시 저장](../policy/expense.md#임시-저장)).
 지출 생성 API는 입력을 마친 지출만 저장하며 불완전한 입력의 임시 저장에 쓰지 않는다.
+앱이 기기에만 저장하는 입력값에는 API를 두지 않는다([기기 저장](../policy/expense.md#기기-저장)).
 
 ## 지출 조회와 저장 API
 
@@ -266,6 +285,12 @@ HTTP `200 OK`를 반환한다.
 | --- | --- | --- | --- | --- |
 | `tripId` | String | 필수 | 없음 | 여행 ID. 문자열로 전달한다. |
 
+##### Query Parameter
+
+| 필드 | 타입 | 필수 | 기본값 | 규칙 |
+| --- | --- | --- | --- | --- |
+| `expenseDraftId` | String | 선택 | 없음 | 지출로 등록하는 지출 임시저장본 ID. 회원이 불러왔거나 같은 입력 화면에서 저장한 지출 임시저장본이 있을 때만 보낸다. 숫자 ID 형식이 아니면 400. 빈 값과 앞뒤에 공백이 붙은 값도 400. |
+
 ##### Header
 
 | 필드 | 타입 | 필수 | 기본값 | 규칙 |
@@ -357,6 +382,7 @@ HTTP `201 Created`와 생성한 지출의 주소(`/api/v1/trips/{tripId}/expense
 | HTTP | 코드 | 조건 |
 | --- | --- | --- |
 | 400 | `COMMON_INVALID_REQUEST` | `Idempotency-Key`가 없거나 UUID 형식이 아님 |
+| 400 | `COMMON_INVALID_REQUEST` | `expenseDraftId`가 비어 있거나 앞뒤 공백이 있거나 숫자 ID 형식이 아님 |
 | 400 | `COMMON_INVALID_REQUEST` | 필수값이 없거나 형식 또는 값의 범위가 올바르지 않음 |
 | 400 | `COMMON_INVALID_REQUEST` | `splitType`에 맞지 않게 `tripMemberIds`나 `items`를 보냄 |
 | 400 | `COMMON_INVALID_REQUEST` | `splitType`이 `EQUAL`인데 `discountAmount`가 0이 아님 |
@@ -386,11 +412,18 @@ HTTP `201 Created`와 생성한 지출의 주소(`/api/v1/trips/{tripId}/expense
 `exchangeRateSource`가 `MANUAL`이거나 결제 통화가 `KRW`이면 서버는 `exchangeRateProvider`와 `exchangeRateBaseDate`를 null로 저장한다.
 저장 구조는 [지출 설계서](../design/expense.md#지출-저장)를 따른다.
 
-서버는 요청 본문의 형식, 여행과 참여 여부를 확인한 뒤 고유키를 조회한다.
+서버는 `expenseDraftId`와 요청 본문의 형식, 여행과 참여 여부를 확인한 뒤 고유키를 조회한다.
 같은 회원이 같은 여행에서 같은 고유키로 다시 보낸 요청이면 서버는 여행 확정 여부와 금액을 다시 검증하지 않고 처음 만든 지출을 반환한다.
 서버는 같은 고유키로 보낸 요청의 본문을 처음 요청과 비교하지 않는다.
 같은 고유키의 요청이 동시에 오면 서버는 지출을 하나만 저장하고 모든 요청에 그 지출을 반환한다.
 고유키는 만료되지 않으며, 처리 기준은 [지출 생성 멱등성](../design/expense.md#지출-생성-멱등성)을 따른다.
+
+회원이 지출 임시저장본을 불러왔거나 임시 저장한 입력으로 지출을 등록하면 앱은 그 지출 임시저장본의 ID를 `expenseDraftId`로 보낸다.
+`expenseDraftId`가 요청한 회원이 이 여행에 저장한 지출 임시저장본이면 서버는 지출 저장과 같은 트랜잭션에서 그 지출 임시저장본을 삭제한다.
+지출 저장에 실패하면 서버는 지출 임시저장본을 삭제하지 않는다.
+`expenseDraftId`가 요청한 회원이 이 여행에 저장한 지출 임시저장본이 아니면 서버는 그 값을 무시하고 지출을 저장한다.
+0이나 음수처럼 숫자 ID 형식이지만 어떤 지출 임시저장본도 가리키지 않는 값도 같다.
+같은 고유키로 다시 보낸 요청이면 서버는 지출 임시저장본을 삭제하지 않는다.
 
 ## 수정 잠금과 변경 API
 
@@ -913,6 +946,577 @@ JSON Part `request`의 필드:
 }
 ```
 
+## 지출 임시저장본 API
+
+### EXP-10 지출 임시저장본 생성
+
+`POST /api/v1/trips/{tripId}/expense-drafts`
+
+#### 인증
+
+여행 확정 후 로그인한 여행 참여자가 요청할 수 있다. Access Token 전달 방식은 [공통 인증](common.md#인증과-권한)을 따른다.
+
+#### 설명
+
+회원이 `임시저장`으로 저장하는 지출 입력값을 새 지출 임시저장본으로 저장한다.
+지출 임시저장본은 지출이 아니므로 서버는 [EXP-01 지출 목록](#exp-01-지출-목록)과 정산에 넣지 않는다.
+
+#### 요청
+
+##### Path Parameter
+
+| 필드 | 타입 | 필수 | 기본값 | 규칙 |
+| --- | --- | --- | --- | --- |
+| `tripId` | String | 필수 | 없음 | 여행 ID. 문자열로 전달한다. |
+
+##### Header
+
+| 필드 | 타입 | 필수 | 기본값 | 규칙 |
+| --- | --- | --- | --- | --- |
+| `Idempotency-Key` | String | 필수 | 없음 | UUID 형식(8-4-4-4-12자리 16진수)의 지출 임시저장본 생성 고유키. 앱은 새 지출 임시저장본을 만드는 임시 저장 시도마다 새 키를 만들고, 응답을 받지 못해 같은 임시 저장을 다시 보낼 때만 같은 키를 사용한다. 없거나 형식이 다르면 400. |
+
+##### Body
+
+Content-Type: `application/json`
+
+요청 필드: [ExpenseDraftInput](#expensedraftinput).
+
+```json
+{
+  "name": "식사",
+  "splitType": "EQUAL",
+  "currency": "USD",
+  "paidDate": "2026-11-05",
+  "amount": "88.00"
+}
+```
+
+#### 성공 응답
+
+HTTP `201 Created`와 생성한 지출 임시저장본의 주소(`/api/v1/trips/{tripId}/expense-drafts/{expenseDraftId}`)를 담은 `Location` 헤더를 반환한다.
+
+공통 응답의 `data`는 [ExpenseDraft](#expensedraft)이다.
+필드 정의는 그 모델을 따른다.
+
+| 필드 | 타입 | nullable | 포함 조건 | 설명 |
+| --- | --- | --- | --- | --- |
+| `data` | [ExpenseDraft](#expensedraft) | 아니요 | 항상 | 이 API의 처리 결과. |
+
+```json
+{
+  "data": {
+    "expenseDraftId": "expense-draft-example-a",
+    "tripId": "trip-example-a",
+    "name": "식사",
+    "splitType": "EQUAL",
+    "currency": "USD",
+    "paidDate": "2026-11-05",
+    "paymentMethod": null,
+    "payerTripMemberId": null,
+    "amount": "88.00",
+    "discountAmount": null,
+    "exchangeRate": null,
+    "exchangeRateSource": null,
+    "exchangeRateProvider": null,
+    "exchangeRateBaseDate": null,
+    "tripMemberIds": [],
+    "items": [],
+    "savedAt": "2026-11-05T03:00:00Z"
+  }
+}
+```
+
+같은 회원이 같은 여행에서 같은 고유키로 다시 요청해도 서버는 처음과 같이 `201 Created`와 `Location`을 반환한다.
+이때 `data`에는 처음 만든 지출 임시저장본의 현재 저장값을 담는다.
+
+#### 오류
+
+공통 오류 형식은 [공통 오류 응답](common.md#오류-응답)을 따른다.
+
+| HTTP | 코드 | 조건 |
+| --- | --- | --- |
+| 400 | `COMMON_INVALID_REQUEST` | `tripId`가 숫자 ID 형식이 아님 |
+| 400 | `COMMON_INVALID_REQUEST` | `Idempotency-Key`가 없거나 UUID 형식이 아님 |
+| 400 | `COMMON_INVALID_REQUEST` | `name`이 없거나 null이거나 공백뿐이거나 50자를 넘음 |
+| 400 | `COMMON_INVALID_REQUEST` | 보낸 값의 형식이나 범위가 [ExpenseDraftInput](#expensedraftinput)의 규칙과 다름 |
+| 400 | `COMMON_INVALID_REQUEST` | 정의하지 않은 필드를 보냄 |
+| 401 | `COMMON_UNAUTHORIZED` | Access Token이 없거나 만료되었거나 올바르지 않음 |
+| 401 | `COMMON_UNAUTHORIZED` | 요청을 처리하는 동안 회원이 탈퇴함 |
+| 403 | `COMMON_FORBIDDEN` | 요청한 회원이 이 여행에 참여 중이 아님 |
+| 404 | `COMMON_NOT_FOUND` | 여행이 없거나 삭제됨 |
+| 409 | `EXPENSE_TRIP_NOT_CONFIRMED` | 여행 확정 전에 지출 임시저장본을 저장하려 함 |
+| 409 | `EXPENSE_IDEMPOTENCY_KEY_REUSED` | 다른 회원이나 다른 여행의 지출 임시저장본 생성에 이미 사용한 고유키이거나, 같은 키의 동시 요청이 저장한 지출 임시저장본이 응답 전에 삭제됨 |
+
+#### 처리 규칙
+
+서버는 지출 임시저장본을 요청한 회원의 것으로 저장한다.
+서버는 `name`과 보낸 값 각각의 형식과 범위만 검증한다.
+서버는 지출 임시저장본을 저장할 때 다음 지출 저장 조건을 검증하지 않는다.
+
+- `splitType`과 `tripMemberIds`, `items`의 조합
+- 결제 통화의 최소 단위와 KRW 지출의 환율
+- 품목 금액의 합계와 할인액의 크기
+- `exchangeRateSource`와 `exchangeRateProvider`, `exchangeRateBaseDate`의 조합
+- 결제자와 부담자의 참여 상태, 부담자의 최소 인원과 중복
+
+서버는 이 조건을 [EXP-03 지출 생성](#exp-03-지출-생성)에서 검증한다.
+서버는 `payerTripMemberId`와 `tripMemberIds`가 이 여행의 참여자인지 확인하지 않고 받은 값을 저장한다.
+서버는 지출 임시저장본의 부담액과 원화 환산액을 계산하지 않는다.
+서버는 `splitType`을 생략했거나 null로 받으면 `EQUAL`로 저장한다.
+서버는 생략했거나 null로 받은 나머지 단일 필드를 null로, 배열 필드를 빈 배열로 저장한다.
+
+앱은 생성 응답의 `expenseDraftId`를 그 입력 화면에 연결한다.
+연결한 지출 임시저장본이 있는 입력을 다시 임시 저장하면 앱은 [EXP-13 지출 임시저장본 수정](#exp-13-지출-임시저장본-수정)을 요청한다.
+앱이 입력 중인 값을 기기에 저장할 때는 연결한 `expenseDraftId`도 함께 저장한다.
+
+서버는 요청 본문의 형식, 여행과 참여 여부를 확인한 뒤 고유키를 조회한다.
+서버는 여행 확정 여부를 고유키 조회 뒤에 확인한다.
+같은 회원이 같은 여행에서 같은 고유키로 다시 보낸 요청이면 서버는 새 지출 임시저장본을 만들지 않고 처음 만든 지출 임시저장본을 반환한다.
+서버는 같은 고유키로 보낸 요청의 본문을 처음 요청과 비교하지 않는다.
+같은 고유키의 요청이 동시에 오면 서버는 지출 임시저장본을 하나만 저장하고 모든 요청에 그 지출 임시저장본을 반환한다.
+서버는 지출 임시저장본을 삭제하면 그 고유키도 함께 지운다.
+삭제한 지출 임시저장본의 고유키로 다시 요청하면 서버는 새 지출 임시저장본을 만든다.
+서버는 지출 임시저장본 생성 고유키를 [EXP-03 지출 생성](#exp-03-지출-생성)의 고유키와 대조하지 않는다.
+
+서버는 회원이 저장하는 지출 임시저장본의 수를 제한하지 않는다.
+서버는 영수증 이미지와 [EXP-09 영수증 인식](#exp-09-영수증-인식)이 응답에서 뺀 결제 정보를 받는 필드를 두지 않는다.
+저장 구조와 고유키의 처리 기준은 [지출 설계서](../design/expense.md#지출-임시저장본)를 따른다.
+
+### EXP-11 지출 임시저장본 목록
+
+`GET /api/v1/trips/{tripId}/expense-drafts`
+
+#### 인증
+
+로그인한 회원 중 그 여행에 참여 중인 회원만 요청할 수 있다. Access Token 전달 방식은 [공통 인증](common.md#인증과-권한)을 따른다.
+
+#### 설명
+
+요청한 회원이 이 여행에 저장한 지출 임시저장본 목록을 조회한다.
+앱은 지출 입력 화면의 `임시저장 불러오기`와 여행 화면의 `임시저장 목록`에 이 API를 쓴다.
+
+#### 요청
+
+##### Path Parameter
+
+| 필드 | 타입 | 필수 | 기본값 | 규칙 |
+| --- | --- | --- | --- | --- |
+| `tripId` | String | 필수 | 없음 | 여행 ID. 문자열로 전달한다. |
+
+##### Query Parameter
+
+| 필드 | 타입 | 필수 | 기본값 | 규칙 |
+| --- | --- | --- | --- | --- |
+| `page` | Integer | 선택 | 0 | 0 이상. 다음 페이지는 현재 page+1. |
+| `size` | Integer | 선택 | 20 | 1~100, 범위 밖이면 400. |
+
+요청 Body는 보내지 않는다.
+
+#### 성공 응답
+
+HTTP `200 OK`를 반환한다.
+
+공통 응답의 `data`는 Array&lt;[ExpenseDraftSummary](#expensedraftsummary)&gt;이다.
+필드 정의는 그 모델을 따른다.
+
+| 필드 | 타입 | nullable | 포함 조건 | 설명 |
+| --- | --- | --- | --- | --- |
+| `data` | Array&lt;[ExpenseDraftSummary](#expensedraftsummary)&gt; | 아니요 | 항상 | 이 API의 처리 결과. |
+
+응답 최상위 `page`는 [Page](common.md#page)를 따른다.
+
+```json
+{
+  "data": [
+    {
+      "expenseDraftId": "expense-draft-example-a",
+      "tripId": "trip-example-a",
+      "tripName": "도쿄 우정 여행",
+      "name": "식사",
+      "amount": "88.00",
+      "currency": "USD",
+      "savedAt": "2026-11-05T03:00:00Z"
+    }
+  ],
+  "page": {
+    "page": 0,
+    "size": 20,
+    "totalElements": 1,
+    "hasNext": false
+  }
+}
+```
+
+#### 오류
+
+공통 오류 형식은 [공통 오류 응답](common.md#오류-응답)을 따른다.
+
+| HTTP | 코드 | 조건 |
+| --- | --- | --- |
+| 400 | `COMMON_INVALID_REQUEST` | `tripId`가 숫자 ID 형식이 아니거나 `page`, `size`가 범위 밖임 |
+| 401 | `COMMON_UNAUTHORIZED` | Access Token이 없거나 만료되었거나 올바르지 않음 |
+| 403 | `COMMON_FORBIDDEN` | 요청한 회원이 이 여행에 참여 중이 아님 |
+| 404 | `COMMON_NOT_FOUND` | 여행이 없거나 삭제됨 |
+
+#### 처리 규칙
+
+서버는 요청한 회원이 저장한 지출 임시저장본만 반환한다.
+요청한 회원이 여행 관리자여도 서버는 다른 참여자의 지출 임시저장본을 반환하지 않는다.
+서버는 임시 저장 일시(`savedAt`)가 늦은 지출 임시저장본부터, 일시가 같으면 지출 임시저장본 ID가 큰 지출 임시저장본부터 반환한다.
+정렬 기준은 고정이며 요청으로 바꿀 수 없다.
+페이지 적용과 마지막 페이지를 넘는 요청의 응답은 [Page](common.md#page)를 따른다.
+확정 전 여행에는 지출 임시저장본이 없으므로 서버는 빈 목록을 반환한다.
+
+### EXP-12 지출 임시저장본 상세
+
+`GET /api/v1/trips/{tripId}/expense-drafts/{expenseDraftId}`
+
+#### 인증
+
+로그인한 회원 중 그 여행에 참여 중이고 이 지출 임시저장본을 저장한 회원만 요청할 수 있다. Access Token 전달 방식은 [공통 인증](common.md#인증과-권한)을 따른다.
+
+#### 설명
+
+지출 입력 화면에 채울 지출 임시저장본의 저장값을 조회한다.
+
+#### 요청
+
+##### Path Parameter
+
+| 필드 | 타입 | 필수 | 기본값 | 규칙 |
+| --- | --- | --- | --- | --- |
+| `tripId` | String | 필수 | 없음 | 여행 ID. 문자열로 전달한다. |
+| `expenseDraftId` | String | 필수 | 없음 | 지출 임시저장본 ID. 요청한 회원이 이 여행에 저장한 지출 임시저장본이어야 한다. |
+
+요청 Body는 보내지 않는다.
+
+#### 성공 응답
+
+HTTP `200 OK`를 반환한다.
+
+공통 응답의 `data`는 [ExpenseDraft](#expensedraft)이다.
+필드 정의는 그 모델을 따른다.
+
+| 필드 | 타입 | nullable | 포함 조건 | 설명 |
+| --- | --- | --- | --- | --- |
+| `data` | [ExpenseDraft](#expensedraft) | 아니요 | 항상 | 이 API의 처리 결과. |
+
+```json
+{
+  "data": {
+    "expenseDraftId": "expense-draft-example-a",
+    "tripId": "trip-example-a",
+    "name": "식사",
+    "splitType": "EQUAL",
+    "currency": "USD",
+    "paidDate": "2026-11-05",
+    "paymentMethod": null,
+    "payerTripMemberId": null,
+    "amount": "88.00",
+    "discountAmount": null,
+    "exchangeRate": null,
+    "exchangeRateSource": null,
+    "exchangeRateProvider": null,
+    "exchangeRateBaseDate": null,
+    "tripMemberIds": [],
+    "items": [],
+    "savedAt": "2026-11-05T03:00:00Z"
+  }
+}
+```
+
+#### 오류
+
+공통 오류 형식은 [공통 오류 응답](common.md#오류-응답)을 따른다.
+
+| HTTP | 코드 | 조건 |
+| --- | --- | --- |
+| 400 | `COMMON_INVALID_REQUEST` | `tripId`나 `expenseDraftId`가 숫자 ID 형식이 아님 |
+| 401 | `COMMON_UNAUTHORIZED` | Access Token이 없거나 만료되었거나 올바르지 않음 |
+| 403 | `COMMON_FORBIDDEN` | 요청한 회원이 이 여행에 참여 중이 아님 |
+| 404 | `COMMON_NOT_FOUND` | 여행이 없거나 삭제됐거나, 지출 임시저장본이 없거나 요청한 회원이 이 여행에 저장한 지출 임시저장본이 아님 |
+
+#### 처리 규칙
+
+다른 회원의 지출 임시저장본 ID를 받으면 서버는 지출 임시저장본이 있는지 알리지 않고 `404 COMMON_NOT_FOUND`를 반환한다.
+서버는 `items`와 `tripMemberIds`를 저장 요청에서 받은 순서대로 반환한다.
+지출 임시저장본에 저장한 참여자가 여행을 나가거나 탈퇴해도 서버는 저장한 참여자 ID를 바꾸지 않고 반환한다.
+앱은 불러온 결제자와 부담자 중 지금 지정할 수 없는 참여자를 빼고 입력 화면에 채운다.
+서버는 결제자와 부담자를 지정할 수 있는지 [EXP-03 지출 생성](#exp-03-지출-생성)에서 검증한다.
+
+### EXP-13 지출 임시저장본 수정
+
+`PUT /api/v1/trips/{tripId}/expense-drafts/{expenseDraftId}`
+
+#### 인증
+
+로그인한 회원 중 그 여행에 참여 중이고 이 지출 임시저장본을 저장한 회원만 요청할 수 있다. Access Token 전달 방식은 [공통 인증](common.md#인증과-권한)을 따른다.
+
+#### 설명
+
+회원이 불러왔거나 같은 입력 화면에서 저장한 지출 임시저장본을 다시 임시 저장할 때 저장값 전체를 바꾼다.
+
+#### 요청
+
+##### Path Parameter
+
+| 필드 | 타입 | 필수 | 기본값 | 규칙 |
+| --- | --- | --- | --- | --- |
+| `tripId` | String | 필수 | 없음 | 여행 ID. 문자열로 전달한다. |
+| `expenseDraftId` | String | 필수 | 없음 | 지출 임시저장본 ID. 요청한 회원이 이 여행에 저장한 지출 임시저장본이어야 한다. |
+
+##### Body
+
+Content-Type: `application/json`
+
+요청 필드: [ExpenseDraftInput](#expensedraftinput).
+
+```json
+{
+  "name": "저녁 식사",
+  "splitType": "BY_ITEM",
+  "currency": "USD",
+  "paidDate": "2026-11-05",
+  "paymentMethod": "CASH",
+  "payerTripMemberId": "participant-example-a",
+  "amount": "88.00",
+  "exchangeRate": "1400.00",
+  "exchangeRateSource": "MANUAL",
+  "items": [
+    {
+      "name": "파스타",
+      "amount": "30.00"
+    },
+    {
+      "amount": "58.00",
+      "tripMemberIds": [
+        "participant-example-a"
+      ]
+    }
+  ]
+}
+```
+
+#### 성공 응답
+
+HTTP `200 OK`를 반환한다.
+
+공통 응답의 `data`는 [ExpenseDraft](#expensedraft)이다.
+필드 정의는 그 모델을 따른다.
+
+| 필드 | 타입 | nullable | 포함 조건 | 설명 |
+| --- | --- | --- | --- | --- |
+| `data` | [ExpenseDraft](#expensedraft) | 아니요 | 항상 | 이 API의 처리 결과. |
+
+```json
+{
+  "data": {
+    "expenseDraftId": "expense-draft-example-a",
+    "tripId": "trip-example-a",
+    "name": "저녁 식사",
+    "splitType": "BY_ITEM",
+    "currency": "USD",
+    "paidDate": "2026-11-05",
+    "paymentMethod": "CASH",
+    "payerTripMemberId": "participant-example-a",
+    "amount": "88.00",
+    "discountAmount": null,
+    "exchangeRate": "1400.00",
+    "exchangeRateSource": "MANUAL",
+    "exchangeRateProvider": null,
+    "exchangeRateBaseDate": null,
+    "tripMemberIds": [],
+    "items": [
+      {
+        "name": "파스타",
+        "amount": "30.00",
+        "discountAmount": null,
+        "tripMemberIds": []
+      },
+      {
+        "name": null,
+        "amount": "58.00",
+        "discountAmount": null,
+        "tripMemberIds": [
+          "participant-example-a"
+        ]
+      }
+    ],
+    "savedAt": "2026-11-05T04:10:00Z"
+  }
+}
+```
+
+#### 오류
+
+공통 오류 형식은 [공통 오류 응답](common.md#오류-응답)을 따른다.
+
+| HTTP | 코드 | 조건 |
+| --- | --- | --- |
+| 400 | `COMMON_INVALID_REQUEST` | `tripId`나 `expenseDraftId`가 숫자 ID 형식이 아님 |
+| 400 | `COMMON_INVALID_REQUEST` | `name`이 없거나 null이거나 공백뿐이거나 50자를 넘음 |
+| 400 | `COMMON_INVALID_REQUEST` | 보낸 값의 형식이나 범위가 [ExpenseDraftInput](#expensedraftinput)의 규칙과 다름 |
+| 400 | `COMMON_INVALID_REQUEST` | 정의하지 않은 필드를 보냄 |
+| 401 | `COMMON_UNAUTHORIZED` | Access Token이 없거나 만료되었거나 올바르지 않음 |
+| 403 | `COMMON_FORBIDDEN` | 요청한 회원이 이 여행에 참여 중이 아님 |
+| 404 | `COMMON_NOT_FOUND` | 여행이 없거나 삭제됐거나, 지출 임시저장본이 없거나 요청한 회원이 이 여행에 저장한 지출 임시저장본이 아님 |
+
+#### 처리 규칙
+
+서버는 지출 임시저장본의 저장값 전체를 요청 값으로 바꾼다.
+요청에서 생략한 필드에 서버는 기존 값을 남기지 않고 [EXP-10 지출 임시저장본 생성](#exp-10-지출-임시저장본-생성)과 같은 값을 저장한다.
+검증 기준은 [EXP-10 지출 임시저장본 생성](#exp-10-지출-임시저장본-생성)과 같다.
+서버는 `savedAt`을 수정을 처리한 시각으로 바꾼다.
+
+서버는 지출 임시저장본에 수정 잠금을 두지 않는다.
+같은 지출 임시저장본의 수정 요청이 겹치면 서버는 마지막에 처리한 요청의 값을 남긴다.
+이미 삭제된 지출 임시저장본이면 서버는 새 지출 임시저장본을 만들지 않고 `404 COMMON_NOT_FOUND`를 반환한다.
+`404`를 받으면 앱은 그 입력과 지출 임시저장본의 연결을 끊고 새 고유키로 [EXP-10 지출 임시저장본 생성](#exp-10-지출-임시저장본-생성)을 요청한다.
+
+### EXP-14 지출 임시저장본 삭제
+
+`DELETE /api/v1/trips/{tripId}/expense-drafts/{expenseDraftId}`
+
+#### 인증
+
+로그인한 회원 중 그 여행에 참여 중이고 이 지출 임시저장본을 저장한 회원만 요청할 수 있다. Access Token 전달 방식은 [공통 인증](common.md#인증과-권한)을 따른다.
+
+#### 설명
+
+지출 임시저장본을 삭제한다.
+
+#### 요청
+
+##### Path Parameter
+
+| 필드 | 타입 | 필수 | 기본값 | 규칙 |
+| --- | --- | --- | --- | --- |
+| `tripId` | String | 필수 | 없음 | 여행 ID. 문자열로 전달한다. |
+| `expenseDraftId` | String | 필수 | 없음 | 지출 임시저장본 ID. 요청한 회원이 이 여행에 저장한 지출 임시저장본이어야 한다. |
+
+요청 Body는 보내지 않는다.
+
+#### 성공 응답
+
+HTTP `204 No Content`를 반환한다.
+응답 Body는 없다.
+
+#### 오류
+
+공통 오류 형식은 [공통 오류 응답](common.md#오류-응답)을 따른다.
+
+| HTTP | 코드 | 조건 |
+| --- | --- | --- |
+| 400 | `COMMON_INVALID_REQUEST` | `tripId`나 `expenseDraftId`가 숫자 ID 형식이 아님 |
+| 401 | `COMMON_UNAUTHORIZED` | Access Token이 없거나 만료되었거나 올바르지 않음 |
+| 403 | `COMMON_FORBIDDEN` | 요청한 회원이 이 여행에 참여 중이 아님 |
+| 404 | `COMMON_NOT_FOUND` | 여행이 없거나 삭제됐거나, 지출 임시저장본이 없거나 요청한 회원이 이 여행에 저장한 지출 임시저장본이 아님 |
+
+#### 처리 규칙
+
+서버는 지출 임시저장본을 바로 삭제하며 삭제한 지출 임시저장본을 복구하지 않는다.
+이미 삭제한 지출 임시저장본을 다시 삭제하면 서버는 `404 COMMON_NOT_FOUND`를 반환한다.
+삭제 응답을 받지 못해 다시 보낸 요청에도 서버는 `404 COMMON_NOT_FOUND`를 반환한다.
+지출을 등록할 때의 지출 임시저장본 삭제는 [EXP-03 지출 생성](#exp-03-지출-생성)의 `expenseDraftId`를 따른다.
+
+### EXP-15 내 지출 임시저장본 목록
+
+`GET /api/v1/me/expense-drafts`
+
+#### 인증
+
+가입을 완료한 회원만 요청할 수 있다. Access Token 전달 방식은 [공통 인증](common.md#인증과-권한)을 따른다.
+
+#### 설명
+
+내 공간의 `내 지출 임시저장`에 표시할 본인의 지출 임시저장본 목록을 여러 여행에 걸쳐 조회한다.
+
+#### 요청
+
+##### Query Parameter
+
+| 필드 | 타입 | 필수 | 기본값 | 규칙 |
+| --- | --- | --- | --- | --- |
+| `page` | Integer | 선택 | 0 | 0 이상. 다음 페이지는 현재 page+1. |
+| `size` | Integer | 선택 | 20 | 1~100, 범위 밖이면 400. |
+
+요청 Body는 보내지 않는다.
+
+#### 성공 응답
+
+HTTP `200 OK`를 반환한다.
+
+공통 응답의 `data`는 Array&lt;[ExpenseDraftSummary](#expensedraftsummary)&gt;이다.
+필드 정의는 그 모델을 따른다.
+
+| 필드 | 타입 | nullable | 포함 조건 | 설명 |
+| --- | --- | --- | --- | --- |
+| `data` | Array&lt;[ExpenseDraftSummary](#expensedraftsummary)&gt; | 아니요 | 항상 | 이 API의 처리 결과. |
+
+응답 최상위 `page`는 [Page](common.md#page)를 따른다.
+
+```json
+{
+  "data": [
+    {
+      "expenseDraftId": "expense-draft-example-c",
+      "tripId": "trip-example-b",
+      "tripName": "제주 가족 여행",
+      "name": "렌터카",
+      "amount": null,
+      "currency": "KRW",
+      "savedAt": "2026-11-12T09:30:00Z"
+    },
+    {
+      "expenseDraftId": "expense-draft-example-b",
+      "tripId": "trip-example-a",
+      "tripName": "도쿄 우정 여행",
+      "name": "저녁 식사",
+      "amount": "88.00",
+      "currency": "USD",
+      "savedAt": "2026-11-05T04:10:00Z"
+    },
+    {
+      "expenseDraftId": "expense-draft-example-a",
+      "tripId": "trip-example-a",
+      "tripName": "도쿄 우정 여행",
+      "name": "식사",
+      "amount": "88.00",
+      "currency": "USD",
+      "savedAt": "2026-11-05T03:00:00Z"
+    }
+  ],
+  "page": {
+    "page": 0,
+    "size": 20,
+    "totalElements": 3,
+    "hasNext": false
+  }
+}
+```
+
+#### 오류
+
+공통 오류 형식은 [공통 오류 응답](common.md#오류-응답)을 따른다.
+
+| HTTP | 코드 | 조건 |
+| --- | --- | --- |
+| 400 | `COMMON_INVALID_REQUEST` | `page`나 `size`가 범위 밖임 |
+| 401 | `COMMON_UNAUTHORIZED` | Access Token이 없거나 만료되었거나 올바르지 않음 |
+
+#### 처리 규칙
+
+서버는 요청한 회원이 참여 중인 모든 여행의 본인 지출 임시저장본을 한 목록으로 반환한다.
+서버는 같은 여행의 지출 임시저장본이 이어지도록 최근에 만든 여행의 지출 임시저장본부터 반환한다.
+만든 시각이 같으면 서버는 여행 ID가 큰 여행의 지출 임시저장본을 먼저 둔다.
+여행의 순서는 [TRIP-01 내 여행 목록](trip.md#trip-01-내-여행-목록)과 같다.
+같은 여행 안에서 서버는 임시 저장 일시(`savedAt`)가 늦은 지출 임시저장본부터, 일시가 같으면 지출 임시저장본 ID가 큰 지출 임시저장본부터 반환한다.
+정렬 기준은 고정이며 요청으로 바꿀 수 없다.
+서버는 지출 임시저장본을 여행별 묶음으로 나누지 않으며, 앱이 `tripId`와 `tripName`으로 묶어 표시한다.
+페이지 적용과 마지막 페이지를 넘는 요청의 응답은 [Page](common.md#page)를 따른다.
+삭제된 여행과 요청한 회원이 나간 여행의 지출 임시저장본은 삭제되므로 서버는 이 목록에 반환하지 않는다.
+지출 임시저장본이 없으면 서버는 빈 목록을 반환한다.
+
 ## 공통 모델
 
 요청 모델은 필수 여부와 기본값을, 응답 모델은 nullable과 포함 조건을 구분한다. 조건부 요청 필드는 예시에 사용한 조건을 만족할 때만 포함한다. 배열 원소는 링크한 모델을 따른다.
@@ -1035,6 +1639,89 @@ JSON Part `request`의 필드:
 | `amount` | String | 예 | 항상 | 소수점 이하 2자리 상품 할인 전 금액. 실패 시 null. |
 | `discountAmount` | String | 예 | 항상 | 소수점 이하 2자리 상품 할인액. 할인이 없거나 인식하지 못하면 null. |
 
+### ExpenseDraftSummary
+
+| 필드 | 타입 | nullable | 포함 조건 | 설명 |
+| --- | --- | --- | --- | --- |
+| `expenseDraftId` | String | 아니요 | 항상 | 지출 임시저장본 ID. |
+| `tripId` | String | 아니요 | 항상 | 지출 임시저장본을 저장한 여행 ID. |
+| `tripName` | String | 아니요 | 항상 | 지출 임시저장본을 저장한 여행의 이름. |
+| `name` | String | 아니요 | 항상 | 지출명. |
+| `amount` | String | 예 | 항상 | 회원이 입력한 할인 후 결제액. 소수점 이하 2자리 문자열로 전달한다. 입력하지 않았으면 null. |
+| `currency` | String | 예 | 항상 | `KRW`, `JPY`, `USD`, `EUR`, `CNY` 중 하나. 입력하지 않았으면 null. |
+| `savedAt` | String | 아니요 | 항상 | ISO 8601 UTC. 회원이 이 지출 임시저장본을 마지막으로 임시 저장한 시각. |
+
+### ExpenseDraft
+
+서버는 회원이 입력하지 않은 단일 필드를 null로, 배열 필드를 빈 배열로 반환한다.
+
+| 필드 | 타입 | nullable | 포함 조건 | 설명 |
+| --- | --- | --- | --- | --- |
+| `expenseDraftId` | String | 아니요 | 항상 | 지출 임시저장본 ID. |
+| `tripId` | String | 아니요 | 항상 | 지출 임시저장본을 저장한 여행 ID. |
+| `name` | String | 아니요 | 항상 | 지출명. |
+| `splitType` | String | 아니요 | 항상 | `EQUAL`은 전체 1/N, `BY_ITEM`은 품목별 분배다. |
+| `currency` | String | 예 | 항상 | `KRW`, `JPY`, `USD`, `EUR`, `CNY` 중 하나. |
+| `paidDate` | String | 예 | 항상 | YYYY-MM-DD. 회원이 입력한 현지 결제 날짜. UTC 변환 없음. |
+| `paymentMethod` | String | 예 | 항상 | `CARD`는 일반 카드, `CASH`는 현금, `TRAVEL_CARD`는 트래블 카드다. |
+| `payerTripMemberId` | String | 예 | 항상 | 결제자로 고른 여행 참여자 ID. 서버는 지금 결제자로 지정할 수 있는 참여자인지 확인하지 않는다. |
+| `amount` | String | 예 | 항상 | 회원이 입력한 할인 후 결제액. 소수점 이하 2자리 문자열로 전달한다. |
+| `discountAmount` | String | 예 | 항상 | 회원이 입력한 전체 할인액. 소수점 이하 2자리 문자열로 전달한다. |
+| `exchangeRate` | String | 예 | 항상 | 회원이 입력했거나 조회한 결제 통화 1단위의 원화 금액. 소수점 이하 2자리 문자열로 전달한다. |
+| `exchangeRateSource` | String | 예 | 항상 | `AUTO`, `MANUAL` 중 하나. |
+| `exchangeRateProvider` | String | 예 | 항상 | API 환율을 고시한 기관. |
+| `exchangeRateBaseDate` | String | 예 | 항상 | YYYY-MM-DD. API 환율의 실제 기준일. |
+| `tripMemberIds` | Array&lt;String&gt; | 아니요 | 항상 | 부담자로 고른 여행 참여자 ID. 저장 요청에서 받은 순서다. 고르지 않았으면 빈 배열. |
+| `items` | Array&lt;[ExpenseDraftItem](#expensedraftitem)&gt; | 아니요 | 항상 | 회원이 입력한 품목. 저장 요청에서 받은 순서다. 입력하지 않았으면 빈 배열. |
+| `savedAt` | String | 아니요 | 항상 | ISO 8601 UTC. 회원이 이 지출 임시저장본을 마지막으로 임시 저장한 시각. |
+
+### ExpenseDraftItem
+
+| 필드 | 타입 | nullable | 포함 조건 | 설명 |
+| --- | --- | --- | --- | --- |
+| `name` | String | 예 | 항상 | 품목명. 입력하지 않았으면 null. |
+| `amount` | String | 예 | 항상 | 상품 할인 전 품목 금액. 소수점 이하 2자리 문자열로 전달한다. 입력하지 않았으면 null. |
+| `discountAmount` | String | 예 | 항상 | 이 품목의 상품 할인액. 소수점 이하 2자리 문자열로 전달한다. 입력하지 않았으면 null. |
+| `tripMemberIds` | Array&lt;String&gt; | 아니요 | 항상 | 품목 부담자로 고른 여행 참여자 ID. 저장 요청에서 받은 순서다. 고르지 않았으면 빈 배열. |
+
+### ExpenseDraftInput
+
+`name`을 뺀 모든 필드는 선택이다.
+선택 필드는 생략하거나 null로 보낼 수 있으며, 서버는 둘 다 입력하지 않은 값으로 저장한다.
+서버는 필드마다 다음 표의 형식과 범위만 검증하고 [ExpenseInput](#expenseinput)의 필드 사이 조건은 검증하지 않는다.
+앱은 입력하지 않은 값을 빈 문자열로 보내지 않고 생략하거나 null로 보낸다.
+서버는 빈 문자열이나 공백만 있는 값을 입력하지 않은 값으로 바꾸지 않는다.
+빈 문자열이나 공백만 있는 값이 필드의 형식에 맞지 않으면 400으로 거절한다.
+여행 참여자 ID는 `BIGINT` 범위의 양의 정수를 나타내는 문자열이며, 서버는 이 형식이 아니면 400으로 거절한다.
+
+| 필드 | 타입 | 필수 | 기본값 | 규칙 |
+| --- | --- | --- | --- | --- |
+| `name` | String | 필수 | 없음 | 지출명. 1~50자이며 공백이 아닌 문자를 하나 이상 포함한다. |
+| `splitType` | String | 선택 | `EQUAL` | `EQUAL`은 전체 1/N, `BY_ITEM`은 품목별 분배다. 생략하거나 null이면 `EQUAL`로 저장한다. |
+| `currency` | String | 선택 | 없음 | `KRW`, `JPY`, `USD`, `EUR`, `CNY` 중 하나. |
+| `paidDate` | String | 선택 | 없음 | YYYY-MM-DD. 회원이 입력한 현지 결제 날짜. |
+| `paymentMethod` | String | 선택 | 없음 | `CARD`, `CASH`, `TRAVEL_CARD` 중 하나. |
+| `payerTripMemberId` | String | 선택 | 없음 | 결제자로 고른 여행 참여자 ID. |
+| `amount` | String | 선택 | 없음 | 할인 후 결제액. 0 이상이고 정수부 10자리 이하인 소수점 이하 2자리 문자열. |
+| `discountAmount` | String | 선택 | 없음 | 전체 할인액. 형식은 `amount`와 같다. |
+| `exchangeRate` | String | 선택 | 없음 | 결제 통화 1단위의 원화 금액. 형식은 `amount`와 같으며 지출 저장과 달리 0도 받는다. |
+| `exchangeRateSource` | String | 선택 | 없음 | `AUTO`, `MANUAL` 중 하나. |
+| `exchangeRateProvider` | String | 선택 | 없음 | FX-03 응답의 `provider`. 1~50자이며 공백이 아닌 문자를 하나 이상 포함한다. |
+| `exchangeRateBaseDate` | String | 선택 | 없음 | YYYY-MM-DD. FX-03 응답의 `baseDate`. |
+| `tripMemberIds` | Array&lt;String&gt; | 선택 | `[]` | 부담자로 고른 여행 참여자 ID. [총인원](../policy/trip.md#총인원과-빈자리)의 상한인 10개까지 받는다. 원소는 null일 수 없다. |
+| `items` | Array&lt;[ExpenseDraftItemInput](#expensedraftiteminput)&gt; | 선택 | `[]` | 회원이 입력한 품목. 서버는 받은 순서대로 저장한다. 원소는 null일 수 없다. |
+
+### ExpenseDraftItemInput
+
+모든 필드는 선택이며, 생략하거나 null로 보낸 필드를 서버는 입력하지 않은 값으로 저장한다.
+
+| 필드 | 타입 | 필수 | 기본값 | 규칙 |
+| --- | --- | --- | --- | --- |
+| `name` | String | 선택 | 없음 | 품목명. 1~50자이며 공백이 아닌 문자를 하나 이상 포함한다. |
+| `amount` | String | 선택 | 없음 | 상품 할인 전 품목 금액. 형식은 [ExpenseDraftInput](#expensedraftinput)의 `amount`와 같다. |
+| `discountAmount` | String | 선택 | 없음 | 이 품목의 상품 할인액. 형식은 `amount`와 같다. |
+| `tripMemberIds` | Array&lt;String&gt; | 선택 | `[]` | 품목 부담자로 고른 여행 참여자 ID. [총인원](../policy/trip.md#총인원과-빈자리)의 상한인 10개까지 받는다. 원소는 null일 수 없다. |
+
 ## 오류 코드
 
 공통 코드 이름은 [백엔드 CommonErrorCode](https://github.com/JECT-Study/Billit-5th-Server/blob/09dd7bfbaf37974fecfa3bb2fa2c22ea3378d20c/src/main/kotlin/com/ject/global/error/CommonErrorCode.kt)와 맞췄다.
@@ -1049,7 +1736,7 @@ JSON Part `request`의 필드:
 | 400 | `EXPENSE_AMOUNT_MISMATCH` | 품목별 지출에서 상품 할인 전 품목 금액의 합계가 서버가 계산한 할인 전 총액과 다름 |
 | 409 | `EXPENSE_EDIT_LOCKED` | 수정 잠금이 아직 유효함 |
 | 409 | `EXPENSE_EDIT_LOCK_INVALID` | 현재 수정 잠금이 유효하지 않음 |
-| 409 | `EXPENSE_IDEMPOTENCY_KEY_REUSED` | 지출 생성 고유키를 다른 회원이나 다른 여행에서 이미 사용했거나, 그 키로 만든 지출이 삭제됨 |
+| 409 | `EXPENSE_IDEMPOTENCY_KEY_REUSED` | 지출이나 지출 임시저장본의 생성 고유키를 다른 회원이나 다른 여행에서 이미 사용했거나, 그 키로 만든 지출이나 동시 요청의 지출 임시저장본이 삭제됨 |
 | 409 | `EXPENSE_PAYER_WITHDRAWN` | 결제자가 탈퇴한 지출을 수정하려 함 |
 | 400 | `EXPENSE_INVALID_SHARES` | 결제자나 부담자로 지정할 수 없는 참여자가 있음 |
 | 400 | `EXPENSE_NOT_RECEIPT` | 인식 서비스가 이미지를 영수증이 아니라고 판단함 |
@@ -1057,4 +1744,4 @@ JSON Part `request`의 필드:
 | 415 | `EXPENSE_RECEIPT_UNSUPPORTED` | 지원하지 않는 영수증 이미지 형식 |
 | 503 | `EXPENSE_RECOGNITION_UNAVAILABLE` | 외부 인식 기능을 일시적으로 사용할 수 없음 |
 | 409 | `EXPENSE_SETTLEMENT_LOCKED` | 지출이 준비 중이거나 발행된 정산에 포함돼 있음 |
-| 409 | `EXPENSE_TRIP_NOT_CONFIRMED` | 여행 확정 전에 지출을 등록하려 함 |
+| 409 | `EXPENSE_TRIP_NOT_CONFIRMED` | 여행 확정 전에 지출을 등록하거나 임시 저장하거나 영수증을 인식하려 함 |
