@@ -63,9 +63,9 @@ HTTP `200 OK`를 반환한다.
 ```json
 {
   "data": {
-    "settlementPushEnabled": true,
-    "receivedPushEnabled": true,
-    "expensePushEnabled": false
+    "isSettlementPushEnabled": true,
+    "isReceivedPushEnabled": true,
+    "isExpensePushEnabled": false
   }
 }
 ```
@@ -102,13 +102,13 @@ Content-Type: `application/json`
 
 | 필드 | 타입 | 필수 | 기본값 | 규칙 |
 | --- | --- | --- | --- | --- |
-| `settlementPushEnabled` | Boolean | 선택 | 없음 | 정산 요청과 정산 취소 알림의 푸시 수신. 생략하면 유지. null 불가 |
-| `receivedPushEnabled` | Boolean | 선택 | 없음 | 받았어요 알림의 푸시 수신. 생략하면 유지. null 불가 |
-| `expensePushEnabled` | Boolean | 선택 | 없음 | 지출 등록 알림의 푸시 수신. 생략하면 유지. null 불가 |
+| `isSettlementPushEnabled` | Boolean | 선택 | 없음 | 정산 요청과 정산 취소 알림의 푸시 수신. 생략하면 유지. null 불가 |
+| `isReceivedPushEnabled` | Boolean | 선택 | 없음 | 받았어요 알림의 푸시 수신. 생략하면 유지. null 불가 |
+| `isExpensePushEnabled` | Boolean | 선택 | 없음 | 지출 등록 알림의 푸시 수신. 생략하면 유지. null 불가 |
 
 ```json
 {
-  "expensePushEnabled": false
+  "isExpensePushEnabled": false
 }
 ```
 
@@ -121,9 +121,9 @@ HTTP `200 OK`를 반환한다.
 ```json
 {
   "data": {
-    "settlementPushEnabled": true,
-    "receivedPushEnabled": true,
-    "expensePushEnabled": false
+    "isSettlementPushEnabled": true,
+    "isReceivedPushEnabled": true,
+    "isExpensePushEnabled": false
   }
 }
 ```
@@ -307,9 +307,9 @@ HTTP `200 OK`를 반환한다.
 
 | 필드 | 타입 | nullable | 포함 조건 | 설명 |
 | --- | --- | --- | --- | --- |
-| `settlementPushEnabled` | Boolean | 아니요 | 항상 | 정산 요청과 정산 취소 알림의 푸시 수신 여부 |
-| `receivedPushEnabled` | Boolean | 아니요 | 항상 | 받았어요 알림의 푸시 수신 여부 |
-| `expensePushEnabled` | Boolean | 아니요 | 항상 | 지출 등록 알림의 푸시 수신 여부 |
+| `isSettlementPushEnabled` | Boolean | 아니요 | 항상 | 정산 요청과 정산 취소 알림의 푸시 수신 여부 |
+| `isReceivedPushEnabled` | Boolean | 아니요 | 항상 | 받았어요 알림의 푸시 수신 여부 |
+| `isExpensePushEnabled` | Boolean | 아니요 | 항상 | 지출 등록 알림의 푸시 수신 여부 |
 
 ### NotificationSummary
 

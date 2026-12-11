@@ -159,7 +159,7 @@ ON CONFLICT (member_id) DO UPDATE SET
 ### 검증
 
 - 설정을 바꾼 적이 없는 회원이 조회하면 서버는 세 설정을 모두 `true`로 반환한다.
-- 회원이 `expensePushEnabled`만 `false`로 보내면 서버는 나머지 두 설정을 바꾸지 않는다.
+- 회원이 `isExpensePushEnabled`만 `false`로 보내면 서버는 나머지 두 설정을 바꾸지 않는다.
 - 모든 필드를 생략하면 서버는 설정을 바꾸지 않는다.
 - 필드에 null을 보내면 서버는 `400`으로 거절한다.
 
