@@ -243,7 +243,7 @@ sequenceDiagram
 - 가입을 완료했거나 유효한 가입 전용 토큰을 가진 회원은 제외한다. 근거: [Issue #126 논의 결과](https://github.com/JECT-Study/Billit-5th-Docs/issues/126)
 - 서버는 가입 전용 토큰을 발급하기 전에 발급 시각을 [`member.registration_token_issued_at`](user.md#저장-데이터)에 기록한다.
 - 서버는 이미 기록된 발급 시각보다 이른 값으로 바꾸지 않는다.
-- 주기 정리는 `pg_cron` 작업이 DB 함수 `delete_expired_pending_members`를 호출해 DB에서 실행한다. 근거: 12/9 BE 회의록
+- 주기 정리는 `pg_cron` 작업이 DB 함수 `delete_expired_pending_members`를 호출해 DB에서 실행한다. 근거: [Issue #126 논의 결과](https://github.com/JECT-Study/Billit-5th-Docs/issues/126)
 - 개발 환경에서는 `pg_cron` 작업을 하루 한 번 실행한다.
 - 개발 환경에서는 가입 전용 토큰의 마지막 발급 시각부터 24시간이 지난 행만 대상으로 시험한다.
 - 24시간은 운영값이 아니다.
