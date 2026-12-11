@@ -318,14 +318,14 @@ OFFSET :offset LIMIT :size;
 ```
 
 다음 쿼리는 읽음 처리와 안 읽은 알림 개수다.
-알림 하나 읽음은 본인의 30일 안 알림을 먼저 찾고, 없으면 `404`로 응답한다.
+알림 하나 읽음은 한 번의 UPDATE로 처리한다. 이미 읽은 알림도 바뀐 행으로 세도록 `read_at`은 비어 있을 때만 채우며, 바뀐 행이 없으면 `404`로 응답한다.
 
 ```sql
 UPDATE notification
-SET read_at = :now
+SET read_at = COALESCE(read_at, :now)
 WHERE id = :notificationId
   AND member_id = :memberId
-  AND read_at IS NULL;
+  AND created_at >= :now - INTERVAL '30 days';
 
 UPDATE notification
 SET read_at = :now
