@@ -11,6 +11,7 @@
   - [NOTI-03 푸시 토큰 등록](#noti-03-푸시-토큰-등록)
 - [알림함 API](#알림함-api)
   - [NOTI-04 알림 목록](#noti-04-알림-목록)
+- [푸시 데이터](#푸시-데이터)
 - [공통 모델](#공통-모델)
   - [NotificationSettings](#notificationsettings)
   - [NotificationSummary](#notificationsummary)
@@ -300,6 +301,31 @@ HTTP `200 OK`를 반환한다.
 `isTripAvailable`이 `false`이면 앱은 여행의 화면을 열지 않는다.
 이때 정산 알림이면 앱은 `settlementId`의 정산서를 내 정산 내역에서 연다.
 이때 지출 등록 알림이면 앱은 여행에 들어갈 수 없다고 안내한다([알림함](../policy/notification.md#알림함)).
+
+## 푸시 데이터
+
+서버는 Expo Push Service로 푸시를 보낸다. 푸시의 본문은 알림함의 `message`와 같고, 제목은 넣지 않는다.
+앱은 푸시를 눌렀을 때 푸시의 `data`로 알림함과 같은 화면을 연다.
+`data`의 값은 모두 문자열이며, 값이 없는 키는 넣지 않는다.
+
+```json
+{
+  "notificationId": "501",
+  "type": "SETTLEMENT_REQUESTED",
+  "tripId": "10",
+  "settlementId": "77"
+}
+```
+
+| 키 | 포함 조건 | 설명 |
+| --- | --- | --- |
+| `notificationId` | 항상 | 알림함의 `notificationId`와 같은 알림 ID |
+| `type` | 항상 | [NotificationType](#notificationtype) |
+| `tripId` | 항상 | 알림이 생긴 여행 ID |
+| `settlementId` | `EXPENSE_CREATED`가 아닐 때 | 정산 ID |
+| `expenseId` | `EXPENSE_CREATED`일 때 | 지출 ID |
+
+푸시의 `data`에는 `isTripAvailable`이 없다. 앱은 푸시를 받은 뒤 여행을 나갔거나 여행이 삭제됐을 수 있으므로, 화면을 열 때 받은 오류 응답에 따라 안내한다.
 
 ## 공통 모델
 

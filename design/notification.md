@@ -218,13 +218,15 @@ sequenceDiagram
 - 서버는 원인 트랜잭션 안에서 알림 이벤트를 발행하고, 커밋한 뒤에만 알림 작업을 실행한다. 원인 트랜잭션이 롤백되면 알림을 보내지 않는다.
 - 알림 작업은 요청을 처리한 스레드가 아닌 별도 스레드에서 실행하므로, 알림 처리 시간은 원인 요청의 응답 시간에 더해지지 않는다.
 - 받는 회원은 [알림 종류](../policy/notification.md#알림-종류)의 기준으로 [쿼리](#쿼리-2)에서 정한다.
-- 푸시의 본문은 알림 문구와 같다. 서버는 앱이 화면을 열 수 있도록 알림 ID, 알림 종류, 여행 ID, 정산 ID와 지출 ID를 푸시의 `data`에 넣는다.
+- 푸시의 본문은 알림 문구와 같다. 문구는 알림을 저장할 때 읽은 여행 이름과 참여자 이름으로 만든다.
+- 서버는 앱이 화면을 열 수 있도록 [API 스펙](../api-spec/notification.md#푸시-데이터)의 값을 푸시의 `data`에 넣는다.
 - 서버는 푸시를 보낼 때 Expo 접근 토큰을 붙인다. 토큰 설정은 서버 저장소의 환경 설정 문서에서 관리한다.
 
 Expo는 발송 요청에 티켓을 먼저 돌려주고, 실제 전달 결과는 영수증으로 나중에 알려 준다.
 서버 배치는 15분마다 만든 지 15분이 지난 `push_ticket`의 영수증을 Expo에 요청한다(한 번에 1,000건 이하).
 
 - 영수증이 `DeviceNotRegistered` 오류이면 서버는 그 토큰의 `push_device` 행을 삭제한다.
+- 영수증이 아직 없는 티켓은 남겨 두고 다음 실행에서 다시 확인한다.
 - 영수증을 받은 티켓은 오류 여부와 관계없이 `push_ticket`에서 삭제한다.
 - Expo는 영수증을 24시간 동안 보관하므로, 서버는 만든 지 24시간이 지난 티켓을 영수증 없이 삭제한다.
 
@@ -269,19 +271,30 @@ WHERE e.id = :expenseId
 받았어요 알림은 확인한 송금 관계의 `sender_trip_member_id`가 `MEMBER` 상태일 때 그 회원에게 보낸다.
 
 다음 쿼리는 푸시를 보낼 토큰을 찾는다.
+알림 설정과 토큰은 알림 업무의 Repository로, 세션은 인증 업무의 Repository로 따로 읽는다.
+설정 행이 없는 회원은 모든 푸시를 받는다.
 종료됐거나 Refresh Token이 만료된 세션은 기기가 로그아웃된 상태이므로 그 토큰으로는 보내지 않는다.
-`:column`은 알림 종류에 맞는 설정 컬럼이다.
 
 ```sql
-SELECT pd.push_token
-FROM push_device pd
-JOIN auth_session s
-  ON s.id = pd.auth_session_id
- AND s.revoked_at IS NULL
- AND s.refresh_token_expires_at > :now
-LEFT JOIN notification_setting ns ON ns.member_id = pd.member_id
-WHERE pd.member_id IN (:memberIds)
-  AND COALESCE(ns.:column, TRUE);
+SELECT * FROM notification_setting WHERE member_id IN (:memberIds);
+
+-- 알림 종류의 푸시 설정을 켠 회원만
+SELECT * FROM push_device WHERE member_id IN (:enabledMemberIds);
+
+SELECT id
+FROM auth_session
+WHERE id IN (:authSessionIds)
+  AND revoked_at IS NULL
+  AND refresh_token_expires_at > :now;
+```
+
+다음 쿼리는 `DeviceNotRegistered`인 토큰을 지운다.
+`:sentAt`은 푸시를 보낸 시각이다. 그 뒤 다른 세션으로 옮겨 온 토큰은 새로 등록한 토큰이므로 지우지 않는다.
+
+```sql
+DELETE FROM push_device
+WHERE push_token = :pushToken
+  AND created_at <= :sentAt;
 ```
 
 다음 쿼리는 알림함 목록을 조회한다.
@@ -313,6 +326,7 @@ OFFSET :offset LIMIT :size;
 - 커밋한 뒤 알림 작업을 실행하기 전에 서버가 종료되면 그 알림은 보내지 않는다. 서버는 알림 이벤트를 따로 저장하지 않는다.
 - `notification` 저장이 실패하면 서버는 그 이벤트의 푸시를 보내지 않고 오류 로그를 남긴다.
 - Expo가 `429`나 `5xx`로 응답하거나 응답하지 않으면 서버는 1초, 2초 간격으로 그 요청을 최대 2번 다시 보낸다.
+- 응답 타임아웃 뒤 다시 보낸 요청은 Expo가 앞선 요청을 이미 처리했다면 같은 푸시를 한 번 더 보낼 수 있다. Expo 발송 API에는 중복 요청을 거르는 키가 없으므로 이 중복은 받아들인다.
 - 다시 보낸 요청도 실패하거나 Expo가 그 밖의 `4xx`로 응답하면 서버는 알림함 행을 유지하고 그 푸시를 보내지 않는다. 서버는 실패를 오류 로그로 남긴다.
 - 티켓이 `DeviceNotRegistered` 오류이면 서버는 영수증을 기다리지 않고 그 토큰의 `push_device` 행을 삭제한다.
 - 티켓이나 영수증이 `DeviceNotRegistered`가 아닌 오류이면 서버는 토큰을 유지하고 오류 로그를 남긴다.
