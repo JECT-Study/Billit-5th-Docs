@@ -11,16 +11,20 @@
   - [NOTI-03 푸시 토큰 등록](#noti-03-푸시-토큰-등록)
 - [알림함 API](#알림함-api)
   - [NOTI-04 알림 목록](#noti-04-알림-목록)
+  - [NOTI-05 안 읽은 알림 개수](#noti-05-안-읽은-알림-개수)
+  - [NOTI-06 알림 읽음](#noti-06-알림-읽음)
+  - [NOTI-07 모두 읽음](#noti-07-모두-읽음)
 - [푸시 데이터](#푸시-데이터)
 - [공통 모델](#공통-모델)
   - [NotificationSettings](#notificationsettings)
   - [NotificationSummary](#notificationsummary)
+  - [UnreadNotificationCount](#unreadnotificationcount)
   - [NotificationType](#notificationtype)
 - [오류 코드](#오류-코드)
 
 ## 문서 범위
 
-이 문서는 알림 설정, 푸시 토큰 등록과 알림함 조회 API를 다룬다.
+이 문서는 알림 설정, 푸시 토큰 등록, 알림함 조회와 읽음 API를 다룬다.
 알림을 보내는 때와 받는 회원은 API가 아니라 정산 확정, 정산 취소, 수령 확인과 지출 저장의 결과로 정해지며, 기준은 [알림 정책서](../policy/notification.md)를 따른다.
 저장 구조와 발송 처리는 [알림 설계서](../design/notification.md)를 따른다.
 
@@ -36,6 +40,9 @@ API 식별자는 화면 정의서 식별자와 별개다.
 | [알림 설정 수정](#noti-02-알림-설정-수정) | `PATCH` | `/api/v1/me/notification-settings` | 로그인 필요 |
 | [푸시 토큰 등록](#noti-03-푸시-토큰-등록) | `PUT` | `/api/v1/me/push-token` | 로그인 필요 |
 | [알림 목록](#noti-04-알림-목록) | `GET` | `/api/v1/me/notifications` | 로그인 필요 |
+| [안 읽은 알림 개수](#noti-05-안-읽은-알림-개수) | `GET` | `/api/v1/me/notifications/unread-count` | 로그인 필요 |
+| [알림 읽음](#noti-06-알림-읽음) | `POST` | `/api/v1/me/notifications/{notificationId}/read` | 로그인 필요 |
+| [모두 읽음](#noti-07-모두-읽음) | `POST` | `/api/v1/me/notifications/read` | 로그인 필요 |
 
 ## 알림 설정 API
 
@@ -258,6 +265,7 @@ HTTP `200 OK`를 반환한다.
       "settlementId": null,
       "expenseId": "expense-example-a",
       "isTripAvailable": true,
+      "isRead": false,
       "createdAt": "2026-12-11T05:30:00Z"
     },
     {
@@ -268,6 +276,7 @@ HTTP `200 OK`를 반환한다.
       "settlementId": "settlement-example-a",
       "expenseId": null,
       "isTripAvailable": true,
+      "isRead": true,
       "createdAt": "2026-12-10T09:00:00Z"
     }
   ],
@@ -300,7 +309,117 @@ HTTP `200 OK`를 반환한다.
 앱은 `type`에 따라 [알림 종류](../policy/notification.md#알림-종류)의 화면을 연다.
 `isTripAvailable`이 `false`이면 앱은 여행의 화면을 열지 않는다.
 이때 정산 알림이면 앱은 `settlementId`의 정산서를 내 정산 내역에서 연다.
-이때 지출 등록 알림이면 앱은 여행에 들어갈 수 없다고 안내한다([알림함](../policy/notification.md#알림함)).
+이때 지출 등록 알림이면 앱은 `더 이상 참여하지 않는 여행방이에요.` 토스트를 보여 준다([알림함](../policy/notification.md#알림함)).
+서버는 목록을 조회해도 알림을 읽음으로 바꾸지 않는다. 앱은 회원이 알림을 누르면 [알림 읽음](#noti-06-알림-읽음)을 요청한다.
+
+### NOTI-05 안 읽은 알림 개수
+
+`GET /api/v1/me/notifications/unread-count`
+
+#### 인증
+
+가입을 완료한 회원만 요청할 수 있다. Access Token 전달 방식은 [공통 인증](common.md#인증과-권한)을 따른다.
+
+#### 설명
+
+알림함 배지에 보여 줄 읽지 않은 알림의 개수를 조회한다.
+
+#### 요청
+
+요청 Query Parameter와 Body는 보내지 않는다.
+
+#### 성공 응답
+
+HTTP `200 OK`를 반환한다.
+
+공통 응답의 `data`는 [UnreadNotificationCount](#unreadnotificationcount)이다.
+
+```json
+{
+  "data": {
+    "unreadCount": 3
+  }
+}
+```
+
+#### 오류
+
+| HTTP | 코드 | 조건 |
+| --- | --- | --- |
+| 401 | `COMMON_UNAUTHORIZED` | Access Token이 없거나 만료되었거나 올바르지 않음 |
+
+#### 처리 규칙
+
+서버는 받은 지 30일이 지나지 않은 본인의 알림 중 읽지 않은 알림을 센다. [알림 목록](#noti-04-알림-목록)에 나오는 알림과 같은 범위다.
+
+### NOTI-06 알림 읽음
+
+`POST /api/v1/me/notifications/{notificationId}/read`
+
+#### 인증
+
+가입을 완료한 회원만 요청할 수 있다. Access Token 전달 방식은 [공통 인증](common.md#인증과-권한)을 따른다.
+
+#### 설명
+
+회원이 알림함에서 누른 알림 하나를 읽음으로 바꾼다.
+
+#### 요청
+
+##### Path Parameter
+
+| 필드 | 타입 | 규칙 |
+| --- | --- | --- |
+| `notificationId` | String | 알림 ID |
+
+요청 Body는 보내지 않는다.
+
+#### 성공 응답
+
+HTTP `204 No Content`를 반환하며 응답 Body는 없다.
+
+#### 오류
+
+| HTTP | 코드 | 조건 |
+| --- | --- | --- |
+| 401 | `COMMON_UNAUTHORIZED` | Access Token이 없거나 만료되었거나 올바르지 않음 |
+| 404 | `COMMON_NOT_FOUND` | 알림이 없거나, 본인의 알림이 아니거나, 받은 지 30일이 지남 |
+
+#### 처리 규칙
+
+이미 읽은 알림이면 서버는 바꾸지 않고 `204`로 응답한다.
+다른 회원의 알림도 없는 알림과 같이 `404`로 응답해 알림의 존재를 알리지 않는다.
+
+### NOTI-07 모두 읽음
+
+`POST /api/v1/me/notifications/read`
+
+#### 인증
+
+가입을 완료한 회원만 요청할 수 있다. Access Token 전달 방식은 [공통 인증](common.md#인증과-권한)을 따른다.
+
+#### 설명
+
+본인이 받은 알림을 모두 읽음으로 바꾼다.
+
+#### 요청
+
+요청 Query Parameter와 Body는 보내지 않는다.
+
+#### 성공 응답
+
+HTTP `204 No Content`를 반환하며 응답 Body는 없다.
+
+#### 오류
+
+| HTTP | 코드 | 조건 |
+| --- | --- | --- |
+| 401 | `COMMON_UNAUTHORIZED` | Access Token이 없거나 만료되었거나 올바르지 않음 |
+
+#### 처리 규칙
+
+서버는 요청을 처리하는 시점까지 저장된 본인의 알림을 읽음으로 바꾼다. 그 뒤에 저장된 알림은 읽지 않은 알림으로 남는다.
+읽지 않은 알림이 없어도 `204`로 응답한다.
 
 ## 푸시 데이터
 
@@ -348,7 +467,14 @@ HTTP `200 OK`를 반환한다.
 | `settlementId` | String | 예 | 항상 | 정산 ID. `EXPENSE_CREATED`이면 null |
 | `expenseId` | String | 예 | 항상 | 지출 ID. `EXPENSE_CREATED`가 아니면 null |
 | `isTripAvailable` | Boolean | 아니요 | 항상 | 여행이 삭제되지 않았고 요청한 회원이 그 여행에 참여 중이면 `true` |
+| `isRead` | Boolean | 아니요 | 항상 | 회원이 알림을 읽었으면 `true` |
 | `createdAt` | String | 아니요 | 항상 | ISO 8601 UTC. 알림을 받은 시각 |
+
+### UnreadNotificationCount
+
+| 필드 | 타입 | nullable | 포함 조건 | 설명 |
+| --- | --- | --- | --- | --- |
+| `unreadCount` | Integer | 아니요 | 항상 | 받은 지 30일이 지나지 않은 알림 중 읽지 않은 알림의 개수 |
 
 ### NotificationType
 
@@ -367,3 +493,4 @@ HTTP `200 OK`를 반환한다.
 | --- | --- | --- |
 | 400 | `COMMON_INVALID_REQUEST` | 필수값이 없거나 형식 또는 값의 범위가 올바르지 않다. |
 | 401 | `COMMON_UNAUTHORIZED` | 요청에 필요한 회원 인증을 확인할 수 없다. |
+| 404 | `COMMON_NOT_FOUND` | 요청한 알림을 찾을 수 없다. |

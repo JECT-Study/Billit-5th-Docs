@@ -180,6 +180,7 @@ ON CONFLICT (member_id) DO UPDATE SET
 | `notification.settlement_id` | `BIGINT` | NULL, FK `settlement.id` | 알림의 정산. NULL이면 지출 등록 |
 | `notification.expense_id` | `BIGINT` | NULL, FK `expense.id` | 알림의 지출. NULL이면 지출 등록이 아님 |
 | `notification.created_at` | `TIMESTAMPTZ` | NOT NULL | 알림을 저장한 시각 |
+| `notification.read_at` | `TIMESTAMPTZ` | NULL | 회원이 알림을 읽은 시각. NULL이면 읽지 않은 알림 |
 | `push_ticket.id` | `VARCHAR(64)` | PK | Expo가 발송 요청마다 돌려준 티켓 ID |
 | `push_ticket.push_token` | `VARCHAR(255)` | NOT NULL | 티켓을 받은 푸시 토큰 |
 | `push_ticket.created_at` | `TIMESTAMPTZ` | NOT NULL | 발송을 요청한 시각 |
@@ -237,6 +238,13 @@ Expo는 발송 요청에 티켓을 먼저 돌려주고, 실제 전달 결과는 
 - 서버는 문구의 여행 이름과 `○○`을 조회할 때의 `trip.name`과 `trip_member.trip_nickname`으로 만든다.
 - `○○`의 참여자가 탈퇴 회원이면 서버는 [유저 설계서](user.md#처리-흐름)와 같은 방식으로 `탈퇴한 사용자 N`을 계산한다.
 - `isTripAvailable`은 여행의 `deleted_at`이 NULL이고 받은 회원의 `trip_member.status`가 `MEMBER`일 때 `true`다.
+
+다음은 읽음 처리다.
+
+- 회원이 알림 하나를 누르면 서버는 그 알림의 `read_at`을 채운다. 이미 채워져 있으면 바꾸지 않는다.
+- 회원이 모두 읽음을 누르면 서버는 그 회원의 `read_at`이 NULL인 행을 한 번의 UPDATE로 채운다. UPDATE가 실행된 뒤에 커밋된 알림은 읽지 않은 알림으로 남는다.
+- 알림함 목록 조회는 `read_at`을 바꾸지 않는다.
+- 안 읽은 알림 개수는 알림함 목록과 같은 30일 범위에서 센다.
 
 ### 쿼리
 
@@ -309,6 +317,28 @@ ORDER BY n.created_at DESC, n.id DESC
 OFFSET :offset LIMIT :size;
 ```
 
+다음 쿼리는 읽음 처리와 안 읽은 알림 개수다.
+알림 하나 읽음은 본인의 30일 안 알림을 먼저 찾고, 없으면 `404`로 응답한다.
+
+```sql
+UPDATE notification
+SET read_at = :now
+WHERE id = :notificationId
+  AND member_id = :memberId
+  AND read_at IS NULL;
+
+UPDATE notification
+SET read_at = :now
+WHERE member_id = :memberId
+  AND read_at IS NULL;
+
+SELECT count(*)
+FROM notification
+WHERE member_id = :memberId
+  AND created_at >= :now - INTERVAL '30 days'
+  AND read_at IS NULL;
+```
+
 ### 트랜잭션과 동시성
 
 - 알림 작업은 한 이벤트의 `notification` 행을 한 트랜잭션에서 저장한다.
@@ -347,5 +377,8 @@ OFFSET :offset LIMIT :size;
 - 받은 지 30일이 지난 알림은 알림함 조회에 포함되지 않는다.
 - `○○`의 회원이 탈퇴하면 알림함 문구는 그 회원을 `탈퇴한 사용자 N`으로 표시한다.
 - 여행을 나간 회원이 알림함을 조회하면 그 여행 알림의 `isTripAvailable`은 `false`다.
+- 알림 하나를 읽으면 그 알림만 `isRead`가 `true`가 되고 안 읽은 알림 개수가 하나 줄어든다.
+- 모두 읽음 뒤에 저장된 알림은 읽지 않은 알림으로 남는다.
+- 다른 회원의 알림을 읽음으로 바꾸려 하면 서버는 `404`로 응답하고 그 알림을 바꾸지 않는다.
 - Expo가 `503`으로 응답한 뒤 다시 보낸 요청에 성공하면 서버는 푸시를 한 번만 보낸다.
 - Expo 요청이 끝내 실패해도 서버는 원인 요청의 성공 응답과 알림함 행을 유지한다.
