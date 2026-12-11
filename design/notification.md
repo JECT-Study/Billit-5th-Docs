@@ -242,7 +242,7 @@ Expo는 발송 요청에 티켓을 먼저 돌려주고, 실제 전달 결과는 
 다음은 읽음 처리다.
 
 - 회원이 알림 하나를 누르면 서버는 그 알림의 `read_at`을 채운다. 이미 채워져 있으면 바꾸지 않는다.
-- 회원이 모두 읽음을 누르면 서버는 그 회원의 `read_at`이 NULL인 행을 한 번의 UPDATE로 채운다. UPDATE가 실행된 뒤에 커밋된 알림은 읽지 않은 알림으로 남는다.
+- 회원이 모두 읽음을 누르면 서버는 그 회원의 30일 안 알림 중 `read_at`이 NULL인 행을 한 번의 UPDATE로 채운다. UPDATE가 실행된 뒤에 커밋된 알림은 읽지 않은 알림으로 남는다.
 - 알림함 목록 조회는 `read_at`을 바꾸지 않는다.
 - 안 읽은 알림 개수는 알림함 목록과 같은 30일 범위에서 센다.
 
@@ -330,6 +330,7 @@ WHERE id = :notificationId
 UPDATE notification
 SET read_at = :now
 WHERE member_id = :memberId
+  AND created_at >= :now - INTERVAL '30 days'
   AND read_at IS NULL;
 
 SELECT count(*)
