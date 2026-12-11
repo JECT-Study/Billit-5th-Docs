@@ -1,0 +1,312 @@
+# 알림 설계서
+
+## 개요
+
+이 설계서는 푸시 토큰 저장, 알림 설정, 알림함 저장과 Expo Push Service를 통한 푸시 발송을 다룬다.
+업무 규칙은 [알림 정책서](../policy/notification.md)를, 요청과 응답은 [알림 API 스펙](../api-spec/notification.md)을 따른다.
+알림을 만드는 정산 확정, 정산 취소, 수령 확인과 지출 저장의 처리는 [정산 설계서](settlement.md)와 [지출 설계서](expense.md)를 따른다.
+
+## 푸시 기기
+
+서버는 푸시 토큰을 [로그인 세션](authentication.md#토큰과-로그인-세션)에 하나씩 연결해 저장한다.
+로그아웃과 계정 전환은 세션 단위로 일어나므로, 세션에 토큰을 묶으면 기기 식별자 없이 그 기기의 토큰을 찾아 지울 수 있다.
+
+### 저장 데이터
+
+| 이름 | 타입 | 제약 | 뜻 |
+| --- | --- | --- | --- |
+| `push_device.id` | `BIGINT` | PK | 푸시 기기 ID |
+| `push_device.auth_session_id` | `UUID` | NOT NULL, UNIQUE, FK `auth_session.id` | 토큰을 등록한 로그인 세션 |
+| `push_device.member_id` | `BIGINT` | NOT NULL, FK `member.id` | 세션의 회원 |
+| `push_device.push_token` | `VARCHAR(255)` | NOT NULL, UNIQUE | Expo 푸시 토큰 |
+| `push_device.created_at` | `TIMESTAMPTZ` | NOT NULL | 처음 등록한 시각 |
+| `push_device.updated_at` | `TIMESTAMPTZ` | NOT NULL | 토큰을 마지막으로 등록한 시각 |
+
+- `auth_session_id`의 UNIQUE 제약은 세션 하나에 토큰 하나만 두게 한다.
+- `push_token`의 UNIQUE 제약은 한 기기의 토큰이 두 계정에 함께 등록되지 않게 한다.
+- `member_id`는 `auth_session.member_id`와 같은 값이며, 회원의 토큰을 세션 조회 없이 찾으려고 둔다. `member_id`에는 인덱스를 둔다.
+
+### 처리 흐름
+
+다음은 푸시 토큰 등록의 호출 순서다.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant App as 앱
+    participant Server as 서버
+    participant DB as DB
+
+    App->>Server: PUT /api/v1/me/push-token
+    Server->>DB: BEGIN
+    Server->>DB: 다른 세션의 같은 토큰 DELETE
+    Server->>DB: 유효한 세션이면 push_device INSERT 또는 토큰 UPDATE
+    alt 1건 저장
+        Server->>DB: COMMIT
+        Server-->>App: 204 No Content
+    else 0건 저장
+        Server->>DB: ROLLBACK
+        Server-->>App: 401 COMMON_UNAUTHORIZED
+    end
+```
+
+- 서버는 Access Token의 `sid` 클레임으로 세션을 찾고, `sub` 클레임의 회원과 세션의 회원이 같을 때만 저장한다.
+- 로그아웃하면 서버는 세션의 `revoked_at`을 기록한 뒤 그 세션의 `push_device` 행을 삭제한다.
+- 회원이 탈퇴하면 서버는 탈퇴 트랜잭션에서 그 회원의 `push_device` 행을 `auth_session` 행보다 먼저 삭제한다.
+- Expo가 토큰을 쓸 수 없다고 응답하면 서버는 그 토큰의 `push_device` 행을 삭제한다([발송 실패 처리](#실패-처리-1)).
+
+### 쿼리
+
+다음 쿼리는 요청한 세션이 아닌 세션에 등록된 같은 토큰을 삭제한다.
+
+```sql
+DELETE FROM push_device
+WHERE push_token = :pushToken
+  AND auth_session_id <> :authSessionId;
+```
+
+다음 쿼리는 요청한 세션이 종료되지 않았을 때만 토큰을 저장하거나 바꾼다.
+위 삭제와 같은 트랜잭션에서 실행한다.
+
+```sql
+INSERT INTO push_device (auth_session_id, member_id, push_token, created_at, updated_at)
+SELECT s.id, s.member_id, :pushToken, :now, :now
+FROM auth_session s
+WHERE s.id = :authSessionId
+  AND s.member_id = :memberId
+  AND s.revoked_at IS NULL
+ON CONFLICT ON CONSTRAINT uq_push_device_auth_session_id
+DO UPDATE SET push_token = EXCLUDED.push_token, updated_at = EXCLUDED.updated_at;
+```
+
+### 트랜잭션과 동시성
+
+- 서버는 다른 세션의 같은 토큰 삭제와 요청한 세션의 저장을 한 트랜잭션에서 처리한다.
+- 같은 세션으로 동시에 등록하면 서버는 `auth_session_id`의 UNIQUE 제약으로 행 하나만 남긴다.
+- 로그아웃 요청과 등록 요청이 동시에 들어와 등록이 세션 종료보다 늦게 커밋되면, 종료된 세션의 `push_device` 행이 남을 수 있다.
+- 서버는 푸시 대상을 고를 때 종료된 세션의 토큰을 제외하므로, 남은 행으로 푸시를 보내지 않는다.
+
+### 실패 처리
+
+- 요청한 세션이 없거나 종료되었거나 다른 회원의 세션이면 서버는 `401 COMMON_UNAUTHORIZED`로 거절한다.
+- 등록을 거절하면 서버는 다른 세션의 같은 토큰 삭제도 롤백한다.
+- `pushToken`이 Expo 푸시 토큰 형식이 아니면 서버는 `400 COMMON_INVALID_REQUEST`로 거절한다.
+
+### 검증
+
+- 회원이 처음 토큰을 등록하면 서버는 요청한 세션에 `push_device` 행 하나를 저장한다.
+- 같은 세션이 다시 등록하면 서버는 행 하나를 유지하고 `push_token`만 바꾼다.
+- 다른 계정의 세션이 같은 토큰을 등록하면 서버는 이전 세션의 행을 삭제하고 요청한 세션에 저장한다.
+- 종료된 세션으로 등록하면 서버는 `401`로 거절하고 행을 저장하지 않는다.
+- 다른 회원의 세션 ID로 등록하면 서버는 `401`로 거절하고 그 세션의 토큰을 바꾸지 않는다.
+- 로그아웃하면 서버는 그 세션의 `push_device` 행만 삭제하고 같은 회원의 다른 세션 행을 유지한다.
+- 회원이 탈퇴하면 서버는 그 회원의 `push_device` 행을 모두 삭제한다.
+
+## 알림 설정
+
+서버는 회원이 설정을 처음 바꿀 때 `notification_setting` 행을 만들고, 행이 없는 회원은 세 설정이 모두 켜진 것으로 본다.
+
+### 저장 데이터
+
+| 이름 | 타입 | 제약 | 뜻 |
+| --- | --- | --- | --- |
+| `notification_setting.member_id` | `BIGINT` | PK, FK `member.id` | 설정의 회원 |
+| `notification_setting.settlement_push_enabled` | `BOOLEAN` | NOT NULL | 정산 요청과 정산 취소 알림의 푸시 수신 여부 |
+| `notification_setting.received_push_enabled` | `BOOLEAN` | NOT NULL | 받았어요 알림의 푸시 수신 여부 |
+| `notification_setting.expense_push_enabled` | `BOOLEAN` | NOT NULL | 지출 등록 알림의 푸시 수신 여부 |
+| `notification_setting.updated_at` | `TIMESTAMPTZ` | NOT NULL | 설정을 마지막으로 바꾼 시각 |
+
+- 서버는 가입할 때 `notification_setting` 행을 만들지 않는다. 기존 회원의 행을 미리 만들 필요가 없다.
+- 회원이 탈퇴하면 서버는 탈퇴 트랜잭션에서 그 회원의 `notification_setting` 행을 삭제한다.
+
+### 쿼리
+
+다음 쿼리는 요청에 포함된 설정만 바꾸고, 행이 없으면 생략한 설정을 켜진 값으로 만든다.
+`:settlement`, `:received`, `:expense`는 요청에서 생략하면 NULL이다.
+
+```sql
+INSERT INTO notification_setting (
+    member_id, settlement_push_enabled, received_push_enabled, expense_push_enabled, updated_at
+)
+VALUES (:memberId, COALESCE(:settlement, TRUE), COALESCE(:received, TRUE), COALESCE(:expense, TRUE), :now)
+ON CONFLICT (member_id) DO UPDATE SET
+    settlement_push_enabled = COALESCE(:settlement, notification_setting.settlement_push_enabled),
+    received_push_enabled = COALESCE(:received, notification_setting.received_push_enabled),
+    expense_push_enabled = COALESCE(:expense, notification_setting.expense_push_enabled),
+    updated_at = :now;
+```
+
+### 검증
+
+- 설정을 바꾼 적이 없는 회원이 조회하면 서버는 세 설정을 모두 `true`로 반환한다.
+- 회원이 `expensePushEnabled`만 `false`로 보내면 서버는 나머지 두 설정을 바꾸지 않는다.
+- 모든 필드를 생략하면 서버는 설정을 바꾸지 않는다.
+- 필드에 null을 보내면 서버는 `400`으로 거절한다.
+
+## 알림 발송과 알림함
+
+서버는 알림의 원인이 된 트랜잭션을 커밋한 뒤 비동기로 알림함 행을 저장하고 푸시를 보낸다.
+알림함의 문구는 저장하지 않고, 조회할 때 여행 이름과 여행방 닉네임으로 만든다.
+
+### 저장 데이터
+
+| 이름 | 타입 | 제약 | 뜻 |
+| --- | --- | --- | --- |
+| `notification.id` | `BIGINT` | PK | 알림 ID |
+| `notification.member_id` | `BIGINT` | NOT NULL, FK `member.id` | 알림을 받은 회원 |
+| `notification.type` | `notification_type` | NOT NULL | 알림 종류. `SETTLEMENT_REQUESTED`, `SETTLEMENT_CANCELED`, `TRANSFER_RECEIVED`, `EXPENSE_CREATED` 중 하나 |
+| `notification.trip_id` | `BIGINT` | NOT NULL, FK `trip.id` | 알림이 생긴 여행 |
+| `notification.actor_trip_member_id` | `BIGINT` | NULL, FK `trip_member.id` | 문구의 `○○`에 들어갈 참여자. 받았어요는 수령인, 지출 등록은 기록자. NULL이면 정산 요청이나 정산 취소 |
+| `notification.settlement_id` | `BIGINT` | NULL, FK `settlement.id` | 알림의 정산. NULL이면 지출 등록 |
+| `notification.expense_id` | `BIGINT` | NULL, FK `expense.id` | 알림의 지출. NULL이면 지출 등록이 아님 |
+| `notification.created_at` | `TIMESTAMPTZ` | NOT NULL | 알림을 저장한 시각 |
+| `push_ticket.id` | `VARCHAR(64)` | PK | Expo가 발송 요청마다 돌려준 티켓 ID |
+| `push_ticket.push_token` | `VARCHAR(255)` | NOT NULL | 티켓을 받은 푸시 토큰 |
+| `push_ticket.created_at` | `TIMESTAMPTZ` | NOT NULL | 발송을 요청한 시각 |
+
+- `notification`에는 `CHECK ((type = 'EXPENSE_CREATED') = (expense_id IS NOT NULL))`, `CHECK ((type = 'EXPENSE_CREATED') = (settlement_id IS NULL))`, `CHECK ((type IN ('TRANSFER_RECEIVED', 'EXPENSE_CREATED')) = (actor_trip_member_id IS NOT NULL))` 제약을 둔다.
+- `notification`에는 목록 조회를 위해 `(member_id, created_at DESC, id DESC)` 인덱스를, 보관 기간 삭제를 위해 `created_at` 인덱스를 둔다.
+- 서버는 알림 문구와 금액을 `notification`에 저장하지 않는다.
+- `push_ticket`은 [처리 흐름](#처리-흐름-1)의 영수증 확인이 끝나면 삭제한다. `push_token`은 `push_device`가 삭제돼도 결과를 확인할 수 있도록 FK를 두지 않는다.
+
+### 처리 흐름
+
+다음은 정산 확정을 예로 든 알림 발송의 호출 순서다.
+정산 취소, 수령 확인과 지출 저장도 같은 순서를 따른다.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant App as 앱
+    participant Server as 서버
+    participant Worker as 알림 작업
+    participant DB as DB
+    participant Expo as Expo Push Service
+
+    App->>Server: 정산 확정 요청
+    Server->>DB: 정산 확정 COMMIT
+    Server-->>App: 정산 확정 응답
+    Server-)Worker: 알림 이벤트
+    Worker->>DB: 받는 회원 조회
+    Worker->>DB: notification INSERT와 COMMIT
+    Worker->>DB: 푸시 설정이 켜진 회원의 유효한 세션 토큰 조회
+    Worker->>Expo: POST /--/api/v2/push/send (100건씩)
+    Expo-->>Worker: 티켓 목록
+    Worker->>DB: push_ticket INSERT, 즉시 실패한 토큰의 push_device DELETE
+```
+
+- 서버는 원인 트랜잭션 안에서 알림 이벤트를 발행하고, 커밋한 뒤에만 알림 작업을 실행한다. 원인 트랜잭션이 롤백되면 알림을 보내지 않는다.
+- 알림 작업은 요청을 처리한 스레드가 아닌 별도 스레드에서 실행하므로, 알림 처리 시간은 원인 요청의 응답 시간에 더해지지 않는다.
+- 받는 회원은 [알림 종류](../policy/notification.md#알림-종류)의 기준으로 [쿼리](#쿼리-2)에서 정한다.
+- 푸시의 본문은 알림 문구와 같다. 서버는 앱이 화면을 열 수 있도록 알림 ID, 알림 종류, 여행 ID, 정산 ID와 지출 ID를 푸시의 `data`에 넣는다.
+- 서버는 푸시를 보낼 때 Expo 접근 토큰을 붙인다. 토큰 설정은 서버 저장소의 환경 설정 문서에서 관리한다.
+
+Expo는 발송 요청에 티켓을 먼저 돌려주고, 실제 전달 결과는 영수증으로 나중에 알려 준다.
+서버 배치는 15분마다 만든 지 15분이 지난 `push_ticket`의 영수증을 Expo에 요청한다(한 번에 1,000건 이하).
+
+- 영수증이 `DeviceNotRegistered` 오류이면 서버는 그 토큰의 `push_device` 행을 삭제한다.
+- 영수증을 받은 티켓은 오류 여부와 관계없이 `push_ticket`에서 삭제한다.
+- Expo는 영수증을 24시간 동안 보관하므로, 서버는 만든 지 24시간이 지난 티켓을 영수증 없이 삭제한다.
+
+다음은 알림함 조회와 보관 기간의 처리다.
+
+- 서버는 알림함 조회에서 받은 지 30일이 지난 알림을 제외한다.
+- 서버 배치는 매일 받은 지 30일이 지난 `notification` 행을 삭제한다.
+- 서버는 문구의 여행 이름과 `○○`을 조회할 때의 `trip.name`과 `trip_member.trip_nickname`으로 만든다.
+- `○○`의 참여자가 탈퇴 회원이면 서버는 [유저 설계서](user.md#처리-흐름)와 같은 방식으로 `탈퇴한 사용자 N`을 계산한다.
+- `tripAvailable`은 여행의 `deleted_at`이 NULL이고 받은 회원의 `trip_member.status`가 `MEMBER`일 때 `true`다.
+
+### 쿼리
+
+다음 쿼리는 정산 요청과 정산 취소 알림을 받을 회원을 찾는다.
+정산 취소 알림은 취소한 정산의 송금 관계로 찾으며, 취소한 정산은 [확정할 때의 송금 관계를 유지](../policy/settlement.md#정산-취소)하므로 같은 쿼리를 쓴다.
+
+```sql
+SELECT DISTINCT tm.member_id
+FROM transfer t
+JOIN trip_member tm
+  ON tm.id IN (t.sender_trip_member_id, t.receiver_trip_member_id)
+WHERE t.settlement_id = :settlementId
+  AND tm.status = 'MEMBER'
+  AND tm.role <> 'ADMIN';
+```
+
+다음 쿼리는 지출 등록 알림을 받을 회원을 찾는다.
+
+```sql
+SELECT DISTINCT tm.member_id
+FROM expense e
+JOIN trip_member tm ON tm.trip_id = e.trip_id
+WHERE e.id = :expenseId
+  AND tm.status = 'MEMBER'
+  AND tm.id <> e.created_by_trip_member_id
+  AND (
+    tm.id = e.payer_trip_member_id
+    OR tm.id IN (SELECT s.trip_member_id FROM expense_share_amount s WHERE s.expense_id = e.id)
+  );
+```
+
+받았어요 알림은 확인한 송금 관계의 `sender_trip_member_id`가 `MEMBER` 상태일 때 그 회원에게 보낸다.
+
+다음 쿼리는 푸시를 보낼 토큰을 찾는다.
+`:column`은 알림 종류에 맞는 설정 컬럼이다.
+
+```sql
+SELECT pd.push_token
+FROM push_device pd
+JOIN auth_session s ON s.id = pd.auth_session_id AND s.revoked_at IS NULL
+LEFT JOIN notification_setting ns ON ns.member_id = pd.member_id
+WHERE pd.member_id IN (:memberIds)
+  AND COALESCE(ns.:column, TRUE);
+```
+
+다음 쿼리는 알림함 목록을 조회한다.
+
+```sql
+SELECT n.id, n.type, n.trip_id, n.settlement_id, n.expense_id, n.created_at,
+       t.name AS trip_name, t.deleted_at AS trip_deleted_at,
+       actor.trip_nickname AS actor_nickname, actor.status AS actor_status, actor.member_id AS actor_member_id,
+       me.status AS my_status
+FROM notification n
+JOIN trip t ON t.id = n.trip_id
+JOIN trip_member me ON me.trip_id = n.trip_id AND me.member_id = n.member_id
+LEFT JOIN trip_member actor ON actor.id = n.actor_trip_member_id
+WHERE n.member_id = :memberId
+  AND n.created_at >= :now - INTERVAL '30 days'
+ORDER BY n.created_at DESC, n.id DESC
+LIMIT :size OFFSET :offset;
+```
+
+### 트랜잭션과 동시성
+
+- 알림 작업은 한 이벤트의 `notification` 행을 한 트랜잭션에서 저장한다.
+- 알림 작업은 Expo 요청을 트랜잭션 밖에서 보낸다.
+- 알림 작업은 원인 트랜잭션을 커밋한 뒤의 데이터로 받는 회원을 정한다. 커밋과 알림 작업 사이에 회원이 여행을 나가면 그 회원은 알림을 받지 않는다.
+- 회원이 탈퇴하면 서버는 탈퇴 트랜잭션에서 그 회원의 `notification` 행을 삭제한다. 탈퇴 회원이 `○○`인 다른 회원의 알림은 유지한다.
+- 지출 행을 삭제하는 배치는 그 지출을 참조하는 `notification` 행을 지출 행보다 먼저 삭제한다.
+
+### 실패 처리
+
+- 알림 작업이 실패해도 서버는 원인 트랜잭션을 되돌리지 않는다.
+- 커밋한 뒤 알림 작업을 실행하기 전에 서버가 종료되면 그 알림은 보내지 않는다. 서버는 알림 이벤트를 따로 저장하지 않는다.
+- `notification` 저장이 실패하면 서버는 그 이벤트의 푸시를 보내지 않고 오류 로그를 남긴다.
+- Expo 요청이 실패하면 서버는 알림함 행을 유지하고 푸시를 다시 보내지 않는다. 서버는 실패를 오류 로그로 남긴다.
+- 티켓이 `DeviceNotRegistered` 오류이면 서버는 영수증을 기다리지 않고 그 토큰의 `push_device` 행을 삭제한다.
+- 티켓이나 영수증이 `DeviceNotRegistered`가 아닌 오류이면 서버는 토큰을 유지하고 오류 로그를 남긴다.
+
+### 검증
+
+- 송금 관계가 있는 정산을 확정하면 서버는 관리자를 뺀 송금인과 수령인에게 정산 요청 알림을 저장한다.
+- 송금 관계가 없는 정산을 확정하면 서버는 알림을 저장하지 않는다.
+- 정산을 확정한 뒤 여행을 나간 회원에게 서버는 정산 취소 알림을 저장하지 않는다.
+- 수령인이 `받았어요`를 확정하면 서버는 그 송금 관계의 송금인에게 받았어요 알림을 저장한다.
+- 지출을 저장하면 서버는 기록자를 뺀 결제자와 부담자에게 지출 등록 알림을 저장한다.
+- 비로그인 참여자와 나간 회원에게 서버는 알림을 저장하지 않는다.
+- 원인 트랜잭션이 롤백되면 서버는 알림을 저장하지 않는다.
+- 푸시 설정을 끈 회원에게 서버는 알림함 행을 저장하고 푸시를 보내지 않는다.
+- 종료된 세션의 토큰으로 서버는 푸시를 보내지 않는다.
+- 영수증이 `DeviceNotRegistered`이면 서버는 그 토큰의 `push_device` 행을 삭제한다.
+- 받은 지 30일이 지난 알림은 알림함 조회에 포함되지 않는다.
+- `○○`의 회원이 탈퇴하면 알림함 문구는 그 회원을 `탈퇴한 사용자 N`으로 표시한다.
+- 여행을 나간 회원이 알림함을 조회하면 그 여행 알림의 `tripAvailable`은 `false`다.
+- Expo 요청이 실패해도 서버는 원인 요청의 성공 응답과 알림함 행을 유지한다.
