@@ -81,7 +81,7 @@ sequenceDiagram
 | `trip_member` | 탈퇴 회원의 참여 행 | 탈퇴 즉시 | `trip_nickname`을 NULL로 비우고 `WITHDRAWN`으로 바꿈 |
 | `manual_exchange_rate` | 탈퇴 회원이 등록한 개인 환율 기록 | 탈퇴 즉시 | 행을 삭제함 |
 | `trip` | 탈퇴 회원이 관리자인 여행 | 탈퇴 즉시 | `deleted_at`을 기록함 |
-| `expense_draft` | 탈퇴 회원이 저장한 지출 초안과 탈퇴 회원이 관리자인 여행의 모든 지출 초안 | 탈퇴 즉시 | `trip.deleted_at`을 기록한 뒤에 행을 삭제함 |
+| `expense_draft` | 탈퇴 회원이 저장한 지출 임시저장본과 탈퇴 회원이 관리자인 여행의 모든 지출 임시저장본 | 탈퇴 즉시 | `trip.deleted_at`을 기록한 뒤에 행을 삭제함 |
 | `settlement` | 탈퇴 회원이 관리자인 여행의 `DRAFT` | 탈퇴 즉시 | 지출 점유를 풀고 `deleted_at`을 기록함 |
 | `settlement_expense`, `settlement_expense_share` | `COMPLETED`, `CANCELED` 정산에서 탈퇴 회원이 결제한 포함 지출 | 탈퇴 즉시 | 포함 지출 행과 그 부담액 행을 삭제함 |
 | `settlement_expense_share` | `COMPLETED`, `CANCELED` 정산에서 다른 참여자가 결제한 포함 지출의 탈퇴 회원 부담액 | 탈퇴 즉시 | 행을 삭제함 |
@@ -119,9 +119,9 @@ sequenceDiagram
 - 서버는 Apple 토큰 해지 API를 탈퇴 트랜잭션을 커밋한 뒤 트랜잭션 밖에서 호출한다.
 - 서버는 탈퇴 트랜잭션을 커밋한 뒤 트랜잭션 밖에서 프로필 이미지 파일을 삭제한다.
 - 여행 참여는 회원 행을 `FOR SHARE`로 먼저 잠근다. 탈퇴가 먼저 커밋되면 참여는 탈퇴 회원으로 보고 거절하므로 탈퇴 회원의 참여자 행이 남지 않는다.
-- 지출 초안 생성도 회원 행을 `FOR SHARE`로 먼저 잠그므로 탈퇴 회원의 지출 초안 행이 남지 않는다([지출 초안](expense.md#지출-초안)).
-- 탈퇴 트랜잭션은 탈퇴 회원이 관리자인 여행의 `trip.deleted_at`을 기록한 뒤에 `expense_draft` 행을 삭제한다. 다른 참여자의 지출 초안 생성이 `trip` 행을 `FOR SHARE`로 잠그기 때문이다.
-- 이때 서버는 그 여행의 `expense_draft` 행과 탈퇴 회원이 저장한 `expense_draft` 행을 한 쿼리로 지출 초안 ID 오름차순으로 잠가 삭제한다. 두 범위를 나눠 삭제하면 두 관리자의 동시 탈퇴가 교착하기 때문이다.
+- 지출 임시저장본 생성도 회원 행을 `FOR SHARE`로 먼저 잠그므로 탈퇴 회원의 지출 임시저장본 행이 남지 않는다([지출 임시저장본](expense.md#지출-임시저장본)).
+- 탈퇴 트랜잭션은 탈퇴 회원이 관리자인 여행의 `trip.deleted_at`을 기록한 뒤에 `expense_draft` 행을 삭제한다. 다른 참여자의 지출 임시저장본 생성이 `trip` 행을 `FOR SHARE`로 잠그기 때문이다.
+- 이때 서버는 그 여행의 `expense_draft` 행과 탈퇴 회원이 저장한 `expense_draft` 행을 한 쿼리로 지출 임시저장본 ID 오름차순으로 잠가 삭제한다. 두 범위를 나눠 삭제하면 두 관리자의 동시 탈퇴가 교착하기 때문이다.
 - 배치는 정산 하나의 탈퇴 회원 기록 삭제와 `records_deleted_at` 기록을 한 트랜잭션에서 한다.
 - 배치가 `IN_PROGRESS` 정산의 기록을 삭제한 뒤 확인하지 않은 송금 관계가 남지 않으면, 서버는 같은 트랜잭션에서 그 정산을 `COMPLETED`로 바꾸고 남은 탈퇴 회원 기록도 삭제한다.
 - 배치는 정산 행을 잠근 뒤 그 정산의 스냅샷과 송금 관계를 삭제한다.
