@@ -234,7 +234,7 @@ Expo는 발송 요청에 티켓을 먼저 돌려주고, 실제 전달 결과는 
 - 서버 배치는 매일 받은 지 30일이 지난 `notification` 행을 삭제한다.
 - 서버는 문구의 여행 이름과 `○○`을 조회할 때의 `trip.name`과 `trip_member.trip_nickname`으로 만든다.
 - `○○`의 참여자가 탈퇴 회원이면 서버는 [유저 설계서](user.md#처리-흐름)와 같은 방식으로 `탈퇴한 사용자 N`을 계산한다.
-- `tripAvailable`은 여행의 `deleted_at`이 NULL이고 받은 회원의 `trip_member.status`가 `MEMBER`일 때 `true`다.
+- `isTripAvailable`은 여행의 `deleted_at`이 NULL이고 받은 회원의 `trip_member.status`가 `MEMBER`일 때 `true`다.
 
 ### 쿼리
 
@@ -285,25 +285,22 @@ WHERE pd.member_id IN (:memberIds)
 ```
 
 다음 쿼리는 알림함 목록을 조회한다.
+여행 이름, 삭제 여부와 참여자는 여행 업무의 Repository로 페이지에 나온 여행마다 따로 읽어 문구와 `isTripAvailable`을 만든다.
 
 ```sql
-SELECT n.id, n.type, n.trip_id, n.settlement_id, n.expense_id, n.created_at,
-       t.name AS trip_name, t.deleted_at AS trip_deleted_at,
-       actor.trip_nickname AS actor_nickname, actor.status AS actor_status, actor.member_id AS actor_member_id,
-       me.status AS my_status
+SELECT *
 FROM notification n
-JOIN trip t ON t.id = n.trip_id
-JOIN trip_member me ON me.trip_id = n.trip_id AND me.member_id = n.member_id
-LEFT JOIN trip_member actor ON actor.id = n.actor_trip_member_id
 WHERE n.member_id = :memberId
   AND n.created_at >= :now - INTERVAL '30 days'
 ORDER BY n.created_at DESC, n.id DESC
-LIMIT :size OFFSET :offset;
+OFFSET :offset LIMIT :size;
 ```
 
 ### 트랜잭션과 동시성
 
 - 알림 작업은 한 이벤트의 `notification` 행을 한 트랜잭션에서 저장한다.
+- 알림 작업은 저장 전에 받는 회원의 `member` 행을 회원 ID 순서로 공유 잠금으로 잠그고 탈퇴한 회원을 뺀다. 탈퇴도 회원 행을 먼저 잠그므로, 탈퇴가 알림을 지운 뒤 그 회원의 알림이 새로 생기지 않는다.
+- 송금 관계의 회원과 지출의 결제자, 부담자, 기록자는 원인 처리가 이벤트에 담아 보낸다. 알림 작업은 그중 참여 중인 회원을 고를 때만 참여자 상태를 다시 읽는다.
 - 알림 작업은 Expo 요청을 트랜잭션 밖에서 보낸다.
 - 알림 작업은 원인 트랜잭션을 커밋한 뒤의 데이터로 받는 회원을 정한다. 커밋과 알림 작업 사이에 회원이 여행을 나가면 그 회원은 알림을 받지 않는다.
 - 회원이 탈퇴하면 서버는 탈퇴 트랜잭션에서 그 회원의 `notification` 행을 삭제한다. 탈퇴 회원이 `○○`인 다른 회원의 알림은 유지한다.
@@ -333,6 +330,6 @@ LIMIT :size OFFSET :offset;
 - 영수증이 `DeviceNotRegistered`이면 서버는 그 토큰의 `push_device` 행을 삭제한다.
 - 받은 지 30일이 지난 알림은 알림함 조회에 포함되지 않는다.
 - `○○`의 회원이 탈퇴하면 알림함 문구는 그 회원을 `탈퇴한 사용자 N`으로 표시한다.
-- 여행을 나간 회원이 알림함을 조회하면 그 여행 알림의 `tripAvailable`은 `false`다.
+- 여행을 나간 회원이 알림함을 조회하면 그 여행 알림의 `isTripAvailable`은 `false`다.
 - Expo가 `503`으로 응답한 뒤 다시 보낸 요청에 성공하면 서버는 푸시를 한 번만 보낸다.
 - Expo 요청이 끝내 실패해도 서버는 원인 요청의 성공 응답과 알림함 행을 유지한다.

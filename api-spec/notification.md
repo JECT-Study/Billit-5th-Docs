@@ -256,7 +256,7 @@ HTTP `200 OK`를 반환한다.
       "tripId": "trip-example-a",
       "settlementId": null,
       "expenseId": "expense-example-a",
-      "tripAvailable": true,
+      "isTripAvailable": true,
       "createdAt": "2026-12-11T05:30:00Z"
     },
     {
@@ -266,7 +266,7 @@ HTTP `200 OK`를 반환한다.
       "tripId": "trip-example-a",
       "settlementId": "settlement-example-a",
       "expenseId": null,
-      "tripAvailable": true,
+      "isTripAvailable": true,
       "createdAt": "2026-12-10T09:00:00Z"
     }
   ],
@@ -297,7 +297,7 @@ HTTP `200 OK`를 반환한다.
 `message`의 회원이 탈퇴했으면 서버는 그 회원을 `탈퇴한 사용자 N`으로 표시한다([알림 문구](../policy/notification.md#알림-문구)).
 
 앱은 `type`에 따라 [알림 종류](../policy/notification.md#알림-종류)의 화면을 연다.
-`tripAvailable`이 `false`이면 앱은 여행의 화면을 열지 않는다.
+`isTripAvailable`이 `false`이면 앱은 여행의 화면을 열지 않는다.
 이때 정산 알림이면 앱은 `settlementId`의 정산서를 내 정산 내역에서 연다.
 이때 지출 등록 알림이면 앱은 여행에 들어갈 수 없다고 안내한다([알림함](../policy/notification.md#알림함)).
 
@@ -321,7 +321,7 @@ HTTP `200 OK`를 반환한다.
 | `tripId` | String | 아니요 | 항상 | 알림이 생긴 여행 ID |
 | `settlementId` | String | 예 | 항상 | 정산 ID. `EXPENSE_CREATED`이면 null |
 | `expenseId` | String | 예 | 항상 | 지출 ID. `EXPENSE_CREATED`가 아니면 null |
-| `tripAvailable` | Boolean | 아니요 | 항상 | 여행이 삭제되지 않았고 요청한 회원이 그 여행에 참여 중이면 `true` |
+| `isTripAvailable` | Boolean | 아니요 | 항상 | 여행이 삭제되지 않았고 요청한 회원이 그 여행에 참여 중이면 `true` |
 | `createdAt` | String | 아니요 | 항상 | ISO 8601 UTC. 알림을 받은 시각 |
 
 ### NotificationType
