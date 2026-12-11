@@ -76,6 +76,7 @@ sequenceDiagram
 | 테이블 | 대상 행 | 시점 | 처리 |
 | --- | --- | --- | --- |
 | `member` | 탈퇴 회원 | 탈퇴 즉시 | `social_provider_user_id`, `nickname`, `profile_image_key`와 선택 동의 시각(`marketing_push_agreed_at`, `marketing_night_push_agreed_at`, `ocr_agreed_at`)을 NULL로 비우고 `WITHDRAWN`으로 바꿈 |
+| `push_device`, `notification_setting`, `notification` | 탈퇴 회원의 푸시 토큰, 알림 설정과 받은 알림 | 탈퇴 즉시 | 행을 삭제함. `push_device`는 `auth_session`보다 먼저 삭제함([알림 설계서](notification.md)) |
 | `auth_session` | 탈퇴 회원의 로그인 세션 | 탈퇴 즉시 | 행을 삭제함 |
 | `trip_member` | 탈퇴 회원의 참여 행 | 탈퇴 즉시 | `trip_nickname`을 NULL로 비우고 `WITHDRAWN`으로 바꿈 |
 | `manual_exchange_rate` | 탈퇴 회원이 등록한 개인 환율 기록 | 탈퇴 즉시 | 행을 삭제함 |
@@ -121,6 +122,7 @@ sequenceDiagram
 - 배치가 `IN_PROGRESS` 정산의 기록을 삭제한 뒤 확인하지 않은 송금 관계가 남지 않으면, 서버는 같은 트랜잭션에서 그 정산을 `COMPLETED`로 바꾸고 남은 탈퇴 회원 기록도 삭제한다.
 - 배치는 정산 행을 잠근 뒤 그 정산의 스냅샷과 송금 관계를 삭제한다.
 - 배치는 탈퇴 회원이 결제한 지출의 포함 지출 행을 지출 행보다 먼저 삭제한다.
+- 배치는 지출 행을 삭제하기 전에 그 지출을 참조하는 `notification` 행을 삭제한다. 저장 구조는 [알림 설계서](notification.md#알림-발송과-알림함)를 따른다.
 
 ### 실패 처리
 
