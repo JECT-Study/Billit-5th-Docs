@@ -189,6 +189,8 @@ HTTP `200 OK`를 반환한다.
 
 `GET /api/v1/me`
 
+이 경로는 백엔드 OpenAPI의 [`getMyProfile`](https://github.com/JECT-Study/Billit-5th-Server/blob/develop/src/main/resources/api-docs/domains/member.yml)에 반영돼 있다.
+
 #### 인증
 
 가입을 완료한 회원만 요청할 수 있다. Access Token 전달 방식은 [공통 인증](common.md#인증과-권한)을 따른다.
@@ -211,7 +213,7 @@ HTTP `200 OK`를 반환한다.
 | --- | --- | --- | --- | --- |
 | `memberId` | String | 아니요 | 항상 | Billit 회원 계정 ID. 문자열로 전달한다. |
 | `nickname` | String | 아니요 | 항상 | 계정 닉네임. |
-| `profileImageUrl` | String | 예 | 항상 | 미등록이면 null. |
+| `profileImageUrl` | String | 예 | 항상 | 프로필 이미지를 1시간 동안 열 수 있는 URL. 미등록이면 null. |
 | `socialProvider` | String | 아니요 | 항상 | `GOOGLE`, `APPLE`, `KAKAO` 중 하나. |
 
 ```json
@@ -219,7 +221,7 @@ HTTP `200 OK`를 반환한다.
   "data": {
     "memberId": "member-example-a",
     "nickname": "민지",
-    "profileImageUrl": "https://cdn.example.com/profile/example.png",
+    "profileImageUrl": "https://storage.example.com/profile-images/example.jpg?X-Amz-Signature=example",
     "socialProvider": "KAKAO"
   }
 }
@@ -232,15 +234,20 @@ HTTP `200 OK`를 반환한다.
 | HTTP | 코드 | 조건 |
 | --- | --- | --- |
 | 401 | `COMMON_UNAUTHORIZED` | Access Token이 없거나 만료되었거나 올바르지 않음 |
+| 503 | `COMMON_SERVICE_UNAVAILABLE` | 이미지 저장소를 쓸 수 없는 환경에서 프로필 이미지를 등록한 회원이 조회함 |
 
 #### 처리 규칙
 
 탈퇴한 계정으로 요청하면 서버는 접근을 차단한다.
 가입 중인 사용자의 정보는 [가입 정보 조회](#user-01-가입-정보-조회)로 조회한다.
+프로필 이미지를 등록한 회원이면 서버는 만든 시점부터 1시간 동안 유효한 이미지 URL을 반환한다.
+이미지 URL이 만료되면 앱은 이 API를 다시 호출해 새 URL을 받는다.
 
 ### USER-05 프로필 이미지 변경
 
 `PUT /api/v1/me/profile-image`
+
+이 경로는 백엔드 OpenAPI의 [`updateProfileImage`](https://github.com/JECT-Study/Billit-5th-Server/blob/develop/src/main/resources/api-docs/domains/member.yml)에 반영돼 있다.
 
 #### 인증
 
@@ -258,7 +265,7 @@ Content-Type: `multipart/form-data`
 
 | Part | Content-Type | 필수 | 규칙 |
 | --- | --- | --- | --- |
-| `image` | `image/*` | 필수 | 이미지 1개. |
+| `image` | `image/jpeg`, `image/png`, `image/webp` | 필수 | 이미지 1개. 최대 5 MiB(5,242,880바이트). |
 
 #### 성공 응답
 
@@ -268,12 +275,12 @@ HTTP `200 OK`를 반환한다.
 
 | 필드 | 타입 | nullable | 포함 조건 | 설명 |
 | --- | --- | --- | --- | --- |
-| `profileImageUrl` | String | 아니요 | 항상 | 최종 반영된 이미지 접근 URL. |
+| `profileImageUrl` | String | 아니요 | 항상 | 새 프로필 이미지를 1시간 동안 열 수 있는 URL. |
 
 ```json
 {
   "data": {
-    "profileImageUrl": "https://cdn.example.com/profile/example.png"
+    "profileImageUrl": "https://storage.example.com/profile-images/example.jpg?X-Amz-Signature=example"
   }
 }
 ```
@@ -284,17 +291,23 @@ HTTP `200 OK`를 반환한다.
 
 | HTTP | 코드 | 조건 |
 | --- | --- | --- |
-| 400 | `COMMON_INVALID_REQUEST` | 필수값이 없거나 형식 또는 값의 범위가 올바르지 않음 |
+| 400 | `COMMON_INVALID_REQUEST` | `image` Part가 없거나 파일이 비어 있음 |
 | 401 | `COMMON_UNAUTHORIZED` | Access Token이 없거나 만료되었거나 올바르지 않음 |
-| 413 | `USER_PROFILE_IMAGE_TOO_LARGE` | 허용 용량을 초과한 이미지 |
-| 415 | `USER_PROFILE_IMAGE_UNSUPPORTED` | 지원하지 않는 실제 이미지 형식 |
+| 413 | `USER_PROFILE_IMAGE_TOO_LARGE` | 이미지가 5 MiB를 넘음 |
+| 415 | `USER_PROFILE_IMAGE_UNSUPPORTED` | 파일 내용이 JPEG, PNG, WebP가 아님 |
+| 415 | `COMMON_UNSUPPORTED_MEDIA_TYPE` | 요청이 `multipart/form-data`가 아님 |
+| 503 | `COMMON_SERVICE_UNAVAILABLE` | 이미지 저장소를 쓸 수 없거나 저장소의 일시 장애로 이미지를 저장하지 못함 |
 
 #### 처리 규칙
 
-서버는 업로드한 파일의 실제 형식과 용량을 검사한다.
-검사에 실패하면 서버는 이전 프로필 이미지를 유지한다.
-이미지가 허용 용량을 넘으면 서버는 `413 USER_PROFILE_IMAGE_TOO_LARGE`로 거절한다.
-지원하지 않는 형식이면 서버는 `415 USER_PROFILE_IMAGE_UNSUPPORTED`로 거절한다.
+서버는 업로드한 파일의 용량과 실제 형식을 검사한다.
+서버는 `image` Part의 Content-Type과 파일명이 아니라 파일 내용으로 형식을 판단한다.
+검사나 저장에 실패하면 서버는 이전 프로필 이미지를 유지한다.
+프로필 이미지를 새 이미지로 바꾸면 서버는 [유저 정책서](../policy/user.md#프로필-이미지)에 따라 이전 이미지 파일을 삭제한다.
+서버 앞단이 요청을 먼저 거절하면 앱은 공통 오류 본문 없는 `413`을 받는다.
+
+`profileImageUrl`이 만료되면 앱은 [내 프로필 조회](#user-04-내-프로필-조회)로 새 URL을 받는다.
+이미지 저장과 이전 이미지 삭제의 순서, 실패 처리는 [유저 설계서](../design/user.md#프로필-이미지)를 따른다.
 
 ## 회원 탈퇴 API
 
@@ -434,12 +447,14 @@ HTTP `204 No Content`를 반환한다. 응답 Body는 없다.
 
 | HTTP | 코드 | 조건 |
 | --- | --- | --- |
-| 400 | `COMMON_INVALID_REQUEST` | 필수값이 없거나 요청 형식 또는 값의 범위가 올바르지 않다. |
-| 400 | `USER_REQUIRED_AGREEMENT_MISSING` | 필수 약관 동의가 누락되거나 동의하지 않았다. |
-| 401 | `COMMON_UNAUTHORIZED` | 요청에 필요한 회원 또는 가입 전용 인증을 확인할 수 없다. |
-| 403 | `COMMON_FORBIDDEN` | 로그인했지만 요청 대상에 대한 조회 또는 변경 권한이 없다. |
-| 413 | `USER_PROFILE_IMAGE_TOO_LARGE` | 이미지가 확정할 허용 용량을 초과한다. |
-| 415 | `USER_PROFILE_IMAGE_UNSUPPORTED` | 확정할 허용 이미지 형식에 해당하지 않는다. |
+| 400 | `COMMON_INVALID_REQUEST` | 필수값이 없거나 요청 형식 또는 값의 범위가 올바르지 않음 |
+| 400 | `USER_REQUIRED_AGREEMENT_MISSING` | 필수 약관 동의가 누락되거나 동의하지 않음 |
+| 401 | `COMMON_UNAUTHORIZED` | 요청에 필요한 회원 또는 가입 전용 인증을 확인할 수 없음 |
+| 403 | `COMMON_FORBIDDEN` | 로그인했지만 요청 대상에 대한 조회 또는 변경 권한이 없음 |
+| 413 | `USER_PROFILE_IMAGE_TOO_LARGE` | 프로필 이미지가 5 MiB를 넘음 |
+| 415 | `USER_PROFILE_IMAGE_UNSUPPORTED` | 프로필 이미지의 파일 내용이 JPEG, PNG, WebP가 아님 |
+| 415 | `COMMON_UNSUPPORTED_MEDIA_TYPE` | 요청이 `multipart/form-data`가 아님 |
+| 503 | `COMMON_SERVICE_UNAVAILABLE` | 이미지 저장소를 쓸 수 없거나 일시 장애가 있음 |
 
 오류 본문은 [공통 오류 응답](common.md#오류-응답)에 따라 `code`, `message`, `errors`를 반환한다. 앱은 `code`를 기준으로 분기한다.
 
