@@ -61,7 +61,7 @@ sequenceDiagram
 ### 쿼리
 
 다음 쿼리는 요청한 세션이 종료되지 않았는지 확인하고 세션 행을 잠근다.
-회원 행은 이 쿼리보다 먼저 공유 잠금으로 잠근다.
+세션은 인증 업무의 데이터이므로 인증 업무의 Repository가 이 쿼리를 제공한다. 회원 행은 이 쿼리보다 먼저 공유 잠금으로 잠근다.
 
 ```sql
 SELECT 1
@@ -85,8 +85,12 @@ VALUES (:authSessionId, :memberId, :pushToken, :now, :now)
 ON CONFLICT ON CONSTRAINT uq_push_device_push_token
 DO UPDATE SET auth_session_id = EXCLUDED.auth_session_id,
               member_id = EXCLUDED.member_id,
-              updated_at = EXCLUDED.updated_at;
+              created_at = EXCLUDED.created_at,
+              updated_at = EXCLUDED.updated_at
+WHERE push_device.auth_session_id <> EXCLUDED.auth_session_id;
 ```
+
+토큰을 다른 세션에서 옮겨 오면 새 세션의 등록으로 보고 `created_at`을 새로 쓴다. 같은 세션이 같은 토큰을 다시 등록하면 행을 바꾸지 않는다.
 
 ### 트랜잭션과 동시성
 
@@ -95,6 +99,7 @@ DO UPDATE SET auth_session_id = EXCLUDED.auth_session_id,
 - 탈퇴가 먼저 회원 행을 잠그면 등록은 탈퇴가 커밋된 뒤 탈퇴한 회원으로 보고 거절한다. 그래서 탈퇴가 `push_device`를 지운 뒤 `auth_session`을 지우기 전에 새 행이 생기지 않는다.
 - 로그아웃은 세션 종료로 세션 행을 잠근다. 로그아웃이 먼저 커밋되면 등록은 종료된 세션으로 보고 거절하므로, 종료된 세션에 토큰이 남지 않는다.
 - 같은 세션의 등록은 세션 행 잠금으로 차례로 처리된다.
+- 두 기기가 서로의 토큰을 동시에 등록하면 교착 상태로 한 요청이 실패할 수 있다. 토큰은 기기마다 다르므로 드물고, 앱이 다음 시작 때 다시 등록하므로 따로 막지 않는다.
 - 다른 세션 둘이 같은 토큰을 동시에 등록하면 늦은 요청이 `push_token`의 UNIQUE 충돌에서 앞선 행을 자기 세션으로 옮기므로, 두 요청 모두 성공하고 행은 하나 남는다.
 
 ### 실패 처리
