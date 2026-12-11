@@ -39,66 +39,81 @@ sequenceDiagram
 
     App->>Server: PUT /api/v1/me/push-token
     Server->>DB: BEGIN
-    Server->>DB: 다른 세션의 같은 토큰 DELETE
-    Server->>DB: 유효한 세션이면 push_device INSERT 또는 토큰 UPDATE
-    alt 1건 저장
+    Server->>DB: 회원 행 SELECT FOR SHARE
+    Server->>DB: 유효한 세션 행 SELECT FOR NO KEY UPDATE
+    alt 유효한 세션
+        Server->>DB: 세션의 다른 토큰 DELETE
+        Server->>DB: push_device INSERT 또는 다른 세션의 같은 토큰 행 UPDATE
         Server->>DB: COMMIT
         Server-->>App: 204 No Content
-    else 0건 저장
+    else 탈퇴한 회원이거나 세션 없음
         Server->>DB: ROLLBACK
         Server-->>App: 401 COMMON_UNAUTHORIZED
     end
 ```
 
 - 서버는 Access Token의 `sid` 클레임으로 세션을 찾고, `sub` 클레임의 회원과 세션의 회원이 같을 때만 저장한다.
-- 로그아웃하면 서버는 세션의 `revoked_at`을 기록한 뒤 그 세션의 `push_device` 행을 삭제한다.
+- 로그아웃하면 서버는 한 트랜잭션에서 세션의 `revoked_at`을 기록하고 그 세션의 `push_device` 행을 삭제한다.
 - 회원이 탈퇴하면 서버는 탈퇴 트랜잭션에서 그 회원의 `push_device` 행을 `auth_session` 행보다 먼저 삭제한다.
+- 리프레시 토큰 재사용으로 세션을 종료하면 서버는 `push_device` 행을 삭제하지 않는다. 발송할 때 종료된 세션의 토큰을 제외한다([쿼리](#쿼리-2)).
 - Expo가 토큰을 쓸 수 없다고 응답하면 서버는 그 토큰의 `push_device` 행을 삭제한다([발송 실패 처리](#실패-처리-1)).
 
 ### 쿼리
 
-다음 쿼리는 요청한 세션이 아닌 세션에 등록된 같은 토큰을 삭제한다.
+다음 쿼리는 요청한 세션이 종료되지 않았는지 확인하고 세션 행을 잠근다.
+회원 행은 이 쿼리보다 먼저 공유 잠금으로 잠근다.
 
 ```sql
-DELETE FROM push_device
-WHERE push_token = :pushToken
-  AND auth_session_id <> :authSessionId;
-```
-
-다음 쿼리는 요청한 세션이 종료되지 않았을 때만 토큰을 저장하거나 바꾼다.
-위 삭제와 같은 트랜잭션에서 실행한다.
-
-```sql
-INSERT INTO push_device (auth_session_id, member_id, push_token, created_at, updated_at)
-SELECT s.id, s.member_id, :pushToken, :now, :now
+SELECT 1
 FROM auth_session s
 WHERE s.id = :authSessionId
   AND s.member_id = :memberId
   AND s.revoked_at IS NULL
-ON CONFLICT ON CONSTRAINT uq_push_device_auth_session_id
-DO UPDATE SET push_token = EXCLUDED.push_token, updated_at = EXCLUDED.updated_at;
+FOR NO KEY UPDATE;
+```
+
+다음 두 쿼리는 세션의 기존 토큰을 지우고, 같은 토큰이 다른 세션에 있으면 그 행을 요청한 세션으로 옮긴다.
+잠금과 같은 트랜잭션에서 실행한다.
+
+```sql
+DELETE FROM push_device
+WHERE auth_session_id = :authSessionId
+  AND push_token <> :pushToken;
+
+INSERT INTO push_device (auth_session_id, member_id, push_token, created_at, updated_at)
+VALUES (:authSessionId, :memberId, :pushToken, :now, :now)
+ON CONFLICT ON CONSTRAINT uq_push_device_push_token
+DO UPDATE SET auth_session_id = EXCLUDED.auth_session_id,
+              member_id = EXCLUDED.member_id,
+              updated_at = EXCLUDED.updated_at;
 ```
 
 ### 트랜잭션과 동시성
 
-- 서버는 다른 세션의 같은 토큰 삭제와 요청한 세션의 저장을 한 트랜잭션에서 처리한다.
-- 같은 세션으로 동시에 등록하면 서버는 `auth_session_id`의 UNIQUE 제약으로 행 하나만 남긴다.
-- 로그아웃 요청과 등록 요청이 동시에 들어와 등록이 세션 종료보다 늦게 커밋되면, 종료된 세션의 `push_device` 행이 남을 수 있다.
-- 서버는 푸시 대상을 고를 때 종료된 세션의 토큰을 제외하므로, 남은 행으로 푸시를 보내지 않는다.
+- 서버는 잠금, 세션의 기존 토큰 삭제와 저장을 한 트랜잭션에서 처리한다.
+- 등록은 회원 행, 세션 행 순서로 잠근다. 탈퇴도 회원 행을 먼저 잠그므로 두 요청은 차례로 처리된다.
+- 탈퇴가 먼저 회원 행을 잠그면 등록은 탈퇴가 커밋된 뒤 탈퇴한 회원으로 보고 거절한다. 그래서 탈퇴가 `push_device`를 지운 뒤 `auth_session`을 지우기 전에 새 행이 생기지 않는다.
+- 로그아웃은 세션 종료로 세션 행을 잠근다. 로그아웃이 먼저 커밋되면 등록은 종료된 세션으로 보고 거절하므로, 종료된 세션에 토큰이 남지 않는다.
+- 같은 세션의 등록은 세션 행 잠금으로 차례로 처리된다.
+- 다른 세션 둘이 같은 토큰을 동시에 등록하면 늦은 요청이 `push_token`의 UNIQUE 충돌에서 앞선 행을 자기 세션으로 옮기므로, 두 요청 모두 성공하고 행은 하나 남는다.
 
 ### 실패 처리
 
-- 요청한 세션이 없거나 종료되었거나 다른 회원의 세션이면 서버는 `401 COMMON_UNAUTHORIZED`로 거절한다.
-- 등록을 거절하면 서버는 다른 세션의 같은 토큰 삭제도 롤백한다.
+- 회원이 탈퇴했거나, 요청한 세션이 없거나 종료되었거나 다른 회원의 세션이면 서버는 `401 COMMON_UNAUTHORIZED`로 거절한다.
+- 등록을 거절하면 서버는 아무 행도 바꾸지 않는다.
 - `pushToken`이 Expo 푸시 토큰 형식이 아니면 서버는 `400 COMMON_INVALID_REQUEST`로 거절한다.
+- 로그아웃 중 `push_device` 삭제가 실패하면 서버는 세션 종료도 롤백한다.
 
 ### 검증
 
 - 회원이 처음 토큰을 등록하면 서버는 요청한 세션에 `push_device` 행 하나를 저장한다.
 - 같은 세션이 다시 등록하면 서버는 행 하나를 유지하고 `push_token`만 바꾼다.
-- 다른 계정의 세션이 같은 토큰을 등록하면 서버는 이전 세션의 행을 삭제하고 요청한 세션에 저장한다.
+- 다른 계정의 세션이 같은 토큰을 등록하면 서버는 이전 세션의 행을 요청한 세션으로 옮긴다.
+- 다른 계정의 두 세션이 같은 토큰을 동시에 등록하면 두 요청 모두 성공하고 그 토큰의 행은 하나 남는다.
 - 종료된 세션으로 등록하면 서버는 `401`로 거절하고 행을 저장하지 않는다.
 - 다른 회원의 세션 ID로 등록하면 서버는 `401`로 거절하고 그 세션의 토큰을 바꾸지 않는다.
+- 로그아웃과 등록이 동시에 들어와도 종료된 세션의 `push_device` 행은 남지 않는다.
+- 탈퇴와 등록이 동시에 들어와도 탈퇴는 성공하고 그 회원의 `push_device` 행은 남지 않는다.
 - 로그아웃하면 서버는 그 세션의 `push_device` 행만 삭제하고 같은 회원의 다른 세션 행을 유지한다.
 - 회원이 탈퇴하면 서버는 그 회원의 `push_device` 행을 모두 삭제한다.
 
@@ -249,12 +264,16 @@ WHERE e.id = :expenseId
 받았어요 알림은 확인한 송금 관계의 `sender_trip_member_id`가 `MEMBER` 상태일 때 그 회원에게 보낸다.
 
 다음 쿼리는 푸시를 보낼 토큰을 찾는다.
+종료됐거나 Refresh Token이 만료된 세션은 기기가 로그아웃된 상태이므로 그 토큰으로는 보내지 않는다.
 `:column`은 알림 종류에 맞는 설정 컬럼이다.
 
 ```sql
 SELECT pd.push_token
 FROM push_device pd
-JOIN auth_session s ON s.id = pd.auth_session_id AND s.revoked_at IS NULL
+JOIN auth_session s
+  ON s.id = pd.auth_session_id
+ AND s.revoked_at IS NULL
+ AND s.refresh_token_expires_at > :now
 LEFT JOIN notification_setting ns ON ns.member_id = pd.member_id
 WHERE pd.member_id IN (:memberIds)
   AND COALESCE(ns.:column, TRUE);
