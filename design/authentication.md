@@ -74,6 +74,7 @@ sequenceDiagram
 - 앱은 갱신 요청을 한 번에 하나만 보낸다.
 - 갱신이 끝나면 앱은 대기한 다른 요청을 새 Access Token으로 다시 보낸다.
 - 로그아웃하면 서버는 요청 토큰의 `sid`로 찾은 세션 하나의 `revoked_at`을 기록한다.
+- 로그아웃하면 서버는 그 세션에 등록한 푸시 토큰을 삭제한다. 저장 구조는 [알림 설계서](notification.md#푸시-기기)를 따른다.
 - 유효한 Access Token이 있으면 서버는 로그아웃할 세션을 Access Token으로 찾는다.
 - Access Token이 만료되었으면 서버는 로그아웃할 세션을 본문의 Refresh Token으로 찾는다.
 
