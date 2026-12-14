@@ -97,6 +97,7 @@ WHERE push_device.auth_session_id <> EXCLUDED.auth_session_id;
 - 서버는 잠금, 세션의 기존 토큰 삭제와 저장을 한 트랜잭션에서 처리한다.
 - 등록은 회원 행, 세션 행 순서로 잠근다. 탈퇴도 회원 행을 먼저 잠그므로 두 요청은 차례로 처리된다.
 - 탈퇴가 먼저 회원 행을 잠그면 등록은 탈퇴가 커밋된 뒤 탈퇴한 회원으로 보고 거절한다. 그래서 탈퇴가 `push_device`를 지운 뒤 `auth_session`을 지우기 전에 새 행이 생기지 않는다.
+- 탈퇴는 회원 행을 잠근 뒤 그 회원의 세션 행을 모두 잠그고 `push_device` 행을 삭제한다. 로그아웃과 등록도 세션 행을 먼저 잠그므로, 세션 행과 `push_device` 행을 서로 반대 순서로 기다리는 교착이 생기지 않는다.
 - 로그아웃은 세션 종료로 세션 행을 잠근다. 로그아웃이 먼저 커밋되면 등록은 종료된 세션으로 보고 거절하므로, 종료된 세션에 토큰이 남지 않는다.
 - 같은 세션의 등록은 세션 행 잠금으로 차례로 처리된다.
 - 두 기기가 서로의 토큰을 동시에 등록하면 교착 상태로 한 요청이 실패할 수 있다. 토큰은 기기마다 다르므로 드물고, 앱이 다음 시작 때 다시 등록하므로 따로 막지 않는다.
@@ -112,7 +113,8 @@ WHERE push_device.auth_session_id <> EXCLUDED.auth_session_id;
 ### 검증
 
 - 회원이 처음 토큰을 등록하면 서버는 요청한 세션에 `push_device` 행 하나를 저장한다.
-- 같은 세션이 다시 등록하면 서버는 행 하나를 유지하고 `push_token`만 바꾼다.
+- 같은 세션이 다른 토큰으로 다시 등록하면 서버는 세션의 이전 행을 삭제하고 새 토큰의 행 하나를 저장한다. 행의 `id`와 `created_at`은 새로 정해진다.
+- 같은 세션이 같은 토큰을 다시 등록하면 서버는 행을 바꾸지 않는다.
 - 다른 계정의 세션이 같은 토큰을 등록하면 서버는 이전 세션의 행을 요청한 세션으로 옮긴다.
 - 다른 계정의 두 세션이 같은 토큰을 동시에 등록하면 두 요청 모두 성공하고 그 토큰의 행은 하나 남는다.
 - 종료된 세션으로 등록하면 서버는 `401`로 거절하고 행을 저장하지 않는다.
@@ -131,9 +133,9 @@ WHERE push_device.auth_session_id <> EXCLUDED.auth_session_id;
 | 이름 | 타입 | 제약 | 뜻 |
 | --- | --- | --- | --- |
 | `notification_setting.member_id` | `BIGINT` | PK, FK `member.id` | 설정의 회원 |
-| `notification_setting.settlement_push_enabled` | `BOOLEAN` | NOT NULL | 정산 요청과 정산 취소 알림의 푸시 수신 여부 |
-| `notification_setting.received_push_enabled` | `BOOLEAN` | NOT NULL | 받았어요 알림의 푸시 수신 여부 |
-| `notification_setting.expense_push_enabled` | `BOOLEAN` | NOT NULL | 지출 등록 알림의 푸시 수신 여부 |
+| `notification_setting.is_settlement_push_enabled` | `BOOLEAN` | NOT NULL | 정산 요청과 정산 취소 알림의 푸시 수신 여부 |
+| `notification_setting.is_received_push_enabled` | `BOOLEAN` | NOT NULL | 수령 확인 알림의 푸시 수신 여부 |
+| `notification_setting.is_expense_push_enabled` | `BOOLEAN` | NOT NULL | 지출 등록 알림의 푸시 수신 여부 |
 | `notification_setting.updated_at` | `TIMESTAMPTZ` | NOT NULL | 설정을 마지막으로 바꾼 시각 |
 
 - 서버는 가입할 때 `notification_setting` 행을 만들지 않는다. 기존 회원의 행을 미리 만들 필요가 없다.
@@ -146,13 +148,13 @@ WHERE push_device.auth_session_id <> EXCLUDED.auth_session_id;
 
 ```sql
 INSERT INTO notification_setting (
-    member_id, settlement_push_enabled, received_push_enabled, expense_push_enabled, updated_at
+    member_id, is_settlement_push_enabled, is_received_push_enabled, is_expense_push_enabled, updated_at
 )
 VALUES (:memberId, COALESCE(:settlement, TRUE), COALESCE(:received, TRUE), COALESCE(:expense, TRUE), :now)
 ON CONFLICT (member_id) DO UPDATE SET
-    settlement_push_enabled = COALESCE(:settlement, notification_setting.settlement_push_enabled),
-    received_push_enabled = COALESCE(:received, notification_setting.received_push_enabled),
-    expense_push_enabled = COALESCE(:expense, notification_setting.expense_push_enabled),
+    is_settlement_push_enabled = COALESCE(:settlement, notification_setting.is_settlement_push_enabled),
+    is_received_push_enabled = COALESCE(:received, notification_setting.is_received_push_enabled),
+    is_expense_push_enabled = COALESCE(:expense, notification_setting.is_expense_push_enabled),
     updated_at = :now;
 ```
 
@@ -176,7 +178,7 @@ ON CONFLICT (member_id) DO UPDATE SET
 | `notification.member_id` | `BIGINT` | NOT NULL, FK `member.id` | 알림을 받은 회원 |
 | `notification.type` | `notification_type` | NOT NULL | 알림 종류. `SETTLEMENT_REQUESTED`, `SETTLEMENT_CANCELED`, `TRANSFER_RECEIVED`, `EXPENSE_CREATED` 중 하나 |
 | `notification.trip_id` | `BIGINT` | NOT NULL, FK `trip.id` | 알림이 생긴 여행 |
-| `notification.actor_trip_member_id` | `BIGINT` | NULL, FK `trip_member.id` | 문구의 `○○`에 들어갈 참여자. 받았어요는 수령인, 지출 등록은 기록자. NULL이면 정산 요청이나 정산 취소 |
+| `notification.actor_trip_member_id` | `BIGINT` | NULL, FK `trip_member.id` | 문구의 `○○`에 들어갈 참여자. 수령 확인은 수령인, 지출 등록은 기록자. NULL이면 정산 요청이나 정산 취소 |
 | `notification.settlement_id` | `BIGINT` | NULL, FK `settlement.id` | 알림의 정산. NULL이면 지출 등록 |
 | `notification.expense_id` | `BIGINT` | NULL, FK `expense.id` | 알림의 지출. NULL이면 지출 등록이 아님 |
 | `notification.created_at` | `TIMESTAMPTZ` | NOT NULL | 알림을 저장한 시각 |
@@ -276,7 +278,7 @@ WHERE e.id = :expenseId
   );
 ```
 
-받았어요 알림은 확인한 송금 관계의 `sender_trip_member_id`가 `MEMBER` 상태일 때 그 회원에게 보낸다.
+수령 확인 알림은 확인한 송금 관계의 `sender_trip_member_id`가 `MEMBER` 상태일 때 그 회원에게 보낸다.
 
 다음 쿼리는 푸시를 보낼 토큰을 찾는다.
 알림 설정과 토큰은 알림 업무의 Repository로, 세션은 인증 업무의 Repository로 따로 읽는다.
@@ -348,7 +350,7 @@ WHERE member_id = :memberId
 - 알림 작업은 Expo 요청을 트랜잭션 밖에서 보낸다. 푸시 발송은 알림 저장과 다른 스레드 풀에서 실행해, Expo가 느려도 알림함 저장이 밀리지 않게 한다.
 - 푸시를 보낼 토큰과 세션은 잠그지 않고 읽는다. 읽은 뒤 회원이 로그아웃하거나 탈퇴하면 그 기기에 푸시가 한 번 더 갈 수 있으며, 이 경쟁은 받아들인다.
 - 알림 작업은 원인 트랜잭션을 커밋한 뒤의 데이터로 받는 회원을 정한다. 커밋과 알림 작업 사이에 회원이 여행을 나가면 그 회원은 알림을 받지 않는다.
-- 알림 작업을 실행할 때 여행이 삭제됐으면 아무에게도 알림을 저장하지 않는다. 삭제된 여행에서도 수령 확인은 할 수 있으므로 받았어요 알림도 이 기준으로 거른다.
+- 알림 작업을 실행할 때 여행이 삭제됐으면 아무에게도 알림을 저장하지 않는다. 삭제된 여행에서도 수령 확인은 할 수 있으므로 수령 확인 알림도 이 기준으로 거른다.
 - 회원이 탈퇴하면 서버는 탈퇴 트랜잭션에서 그 회원의 `notification` 행과, 그 회원의 토큰으로 보낸 `push_ticket` 행을 삭제한다. 탈퇴 회원이 `○○`인 다른 회원의 알림은 유지한다.
 - 지출 행을 삭제하는 배치는 그 지출을 참조하는 `notification` 행을 지출 행보다 먼저 삭제한다.
 
@@ -368,7 +370,7 @@ WHERE member_id = :memberId
 - 송금 관계가 있는 정산을 확정하면 서버는 관리자를 뺀 송금인과 수령인에게 정산 요청 알림을 저장한다.
 - 송금 관계가 없는 정산을 확정하면 서버는 알림을 저장하지 않는다.
 - 정산을 확정한 뒤 여행을 나간 회원에게 서버는 정산 취소 알림을 저장하지 않는다.
-- 수령인이 `받았어요`를 확정하면 서버는 그 송금 관계의 송금인에게 받았어요 알림을 저장한다.
+- 수령인이 `받았어요`를 확정하면 서버는 그 송금 관계의 송금인에게 수령 확인 알림을 저장한다.
 - 지출을 저장하면 서버는 기록자를 뺀 결제자와 부담자에게 지출 등록 알림을 저장한다.
 - 비로그인 참여자와 나간 회원에게 서버는 알림을 저장하지 않는다.
 - 원인 트랜잭션이 롤백되면 서버는 알림을 저장하지 않는다.

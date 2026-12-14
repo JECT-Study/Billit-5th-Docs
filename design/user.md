@@ -68,7 +68,7 @@ sequenceDiagram
 | 테이블 | 대상 행 | 시점 | 처리 |
 | --- | --- | --- | --- |
 | `member` | 탈퇴 회원 | 탈퇴 즉시 | `social_provider_user_id`, `nickname`, `profile_image_key`와 선택 동의 시각(`marketing_push_agreed_at`, `marketing_night_push_agreed_at`, `ocr_agreed_at`)을 NULL로 비우고 `WITHDRAWN`으로 바꿈 |
-| `push_device`, `notification_setting`, `notification` | 탈퇴 회원의 푸시 토큰, 알림 설정과 받은 알림 | 탈퇴 즉시 | 행을 삭제함. `push_device`는 `auth_session`보다 먼저 삭제함([알림 설계서](notification.md)) |
+| `push_ticket`, `push_device`, `notification_setting`, `notification` | 탈퇴 회원의 푸시 티켓, 푸시 토큰, 알림 설정과 받은 알림 | 탈퇴 즉시 | 행을 삭제함. `push_ticket`은 그 회원 기기의 토큰으로 보낸 티켓이며 `push_device`보다 먼저 삭제하고, `push_device`는 `auth_session`보다 먼저 삭제함([알림 설계서](notification.md)) |
 | `auth_session` | 탈퇴 회원의 로그인 세션 | 탈퇴 즉시 | 행을 삭제함 |
 | `trip_member` | 탈퇴 회원의 참여 행 | 탈퇴 즉시 | `trip_nickname`을 NULL로 비우고 `WITHDRAWN`으로 바꿈 |
 | `manual_exchange_rate` | 탈퇴 회원이 등록한 개인 환율 기록 | 탈퇴 즉시 | 행을 삭제함 |

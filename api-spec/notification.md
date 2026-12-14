@@ -111,7 +111,7 @@ Content-Type: `application/json`
 | 필드 | 타입 | 필수 | 기본값 | 규칙 |
 | --- | --- | --- | --- | --- |
 | `isSettlementPushEnabled` | Boolean | 선택 | 없음 | 정산 요청과 정산 취소 알림의 푸시 수신. 생략하면 유지. null 불가 |
-| `isReceivedPushEnabled` | Boolean | 선택 | 없음 | 받았어요 알림의 푸시 수신. 생략하면 유지. null 불가 |
+| `isReceivedPushEnabled` | Boolean | 선택 | 없음 | 수령 확인 알림의 푸시 수신. 생략하면 유지. null 불가 |
 | `isExpensePushEnabled` | Boolean | 선택 | 없음 | 지출 등록 알림의 푸시 수신. 생략하면 유지. null 불가 |
 
 ```json
@@ -454,7 +454,7 @@ HTTP `204 No Content`를 반환하며 응답 Body는 없다.
 | 필드 | 타입 | nullable | 포함 조건 | 설명 |
 | --- | --- | --- | --- | --- |
 | `isSettlementPushEnabled` | Boolean | 아니요 | 항상 | 정산 요청과 정산 취소 알림의 푸시 수신 여부 |
-| `isReceivedPushEnabled` | Boolean | 아니요 | 항상 | 받았어요 알림의 푸시 수신 여부 |
+| `isReceivedPushEnabled` | Boolean | 아니요 | 항상 | 수령 확인 알림의 푸시 수신 여부 |
 | `isExpensePushEnabled` | Boolean | 아니요 | 항상 | 지출 등록 알림의 푸시 수신 여부 |
 
 ### NotificationSummary
@@ -483,7 +483,7 @@ HTTP `204 No Content`를 반환하며 응답 Body는 없다.
 | --- | --- | --- |
 | `SETTLEMENT_REQUESTED` | 정산 요청 | `settlementId`의 내 정산서 |
 | `SETTLEMENT_CANCELED` | 정산 취소 | `tripId`의 정산 내역 |
-| `TRANSFER_RECEIVED` | 받았어요 | `settlementId`의 정산서 |
+| `TRANSFER_RECEIVED` | 수령 확인 | `settlementId`의 정산서 |
 | `EXPENSE_CREATED` | 지출 등록 | `expenseId`의 지출 상세 |
 
 ## 오류 코드
