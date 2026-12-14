@@ -18,6 +18,7 @@
 | `member.profile_image_key` | `VARCHAR(255)` | NULL | 프로필 이미지의 Object Storage 객체 키. NULL이면 미등록이거나 탈퇴 회원임 |
 | `member.status` | `member_status` | NOT NULL | 회원 상태. `PENDING`, `ACTIVE`, `WITHDRAWN` 중 하나 |
 | `member.withdrawn_at` | `TIMESTAMPTZ` | NULL | 탈퇴 시각. NULL이면 탈퇴하지 않은 회원임 |
+| `member.registration_token_issued_at` | `TIMESTAMPTZ` | NULL | 마지막 가입 전용 토큰 발급 시각. NULL이면 발급 시각을 기록하지 않은 행이며 주기 정리 대상이 아님 |
 | `withdrawal_reason.id` | `UUID` | NOT NULL | 사유 행 ID. 저장 순서가 드러나지 않는 무작위 값 |
 | `withdrawal_reason.withdrawal_id` | `UUID` | NOT NULL | 한 번의 탈퇴에서 고른 사유 행을 묶는 임의 값 |
 | `withdrawal_reason.reason` | `withdrawal_reason_type` | NOT NULL | 탈퇴 사유. `SETTLEMENT_DONE`, `NO_CURRENCY`, `NO_FEATURE`, `OTHER_SERVICE`, `ETC` 중 하나 |
