@@ -793,6 +793,7 @@ LIMIT :size OFFSET :offset;
 ```
 
 다음 쿼리는 요청자가 결제자나 부담자인 발행 정산을 찾으며, `:member_id`로 본인 확인을 함께 한다.
+`:trip_id`가 NULL이면 여행 필터를 적용하지 않는다.
 상세 조회는 같은 조건에 정산 ID를 더하고 정렬과 페이지를 적용하지 않는다.
 
 ```sql
@@ -804,6 +805,7 @@ FROM trip_member tm
 JOIN trip t ON t.id = tm.trip_id
 JOIN settlement s ON s.trip_id = tm.trip_id
 WHERE tm.member_id = :member_id
+  AND (:trip_id IS NULL OR tm.trip_id = :trip_id)
   AND s.deleted_at IS NULL
   AND s.status <> 'DRAFT'
   AND (:status IS NULL OR s.status = :status)
@@ -890,6 +892,8 @@ ORDER BY se.paid_date, se.expense_id;
 - 잔액이 0인 부담자가 내 정산 목록을 조회하면 서버는 그 정산을 반환한다.
 - 나간 회원이 내 정산 목록을 조회하면 서버는 나가기 전과 후에 발행한 본인 포함 정산을 반환한다.
 - 상태 필터 없이 목록을 조회하면 서버는 `DRAFT` 정산을 반환하지 않는다.
+- 여행 ID로 내 정산 목록을 조회하면 서버는 그 여행의 본인 포함 정산만 반환한다.
+- 참여한 적 없는 여행의 ID로 내 정산 목록을 조회하면 서버는 `200`과 빈 목록으로 응답한다.
 - 요청자의 송금을 모두 수령 확인한 `IN_PROGRESS` 정산을 `COMPLETED` 필터로 조회하면 서버는 그 정산을 반환하지 않는다.
 - 요청자의 송금 일부를 수령 확인해도 서버는 같은 내 송금 총액을 반환한다.
 - 확정한 정산의 정산서를 조회하면 서버는 확정 때의 미리보기와 같은 잔액을 반환한다.
