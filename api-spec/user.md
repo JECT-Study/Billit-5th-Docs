@@ -339,7 +339,7 @@ HTTP `200 OK`를 반환한다.
 | `incompleteTrips[].tripId` | String | 아니요 | 항상 | 여행 식별자 |
 | `incompleteTrips[].tripName` | String | 아니요 | 항상 | 여행명 |
 | `incompleteTrips[].incompleteTransferCount` | Integer | 아니요 | 항상 | 그 여행에서 요청자가 송금인이나 수령인인 미완료 송금 관계의 건수, 1 이상. 정산서 수가 아닌 관계 수를 센다. |
-| `affectedCreatedTripIds` | Array&lt;String&gt; | 아니요 | 항상 | 관리자 탈퇴로 다른 참여자의 접근도 차단되는 여행 식별자 목록. |
+| `affectedCreatedTripIds` | Array&lt;String&gt; | 아니요 | 항상 | 관리자 탈퇴로 다른 참여자의 접근도 차단되는 여행 식별자 목록. 여행 ID 오름차순. 없으면 빈 배열. |
 
 ```json
 {
