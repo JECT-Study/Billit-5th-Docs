@@ -26,6 +26,7 @@
 
 이 문서는 알림 설정, 푸시 토큰 등록, 알림함 조회와 읽음 API를 다룬다.
 알림을 보내는 때와 받는 회원은 API가 아니라 정산 확정, 정산 취소, 수령 확인과 지출 저장의 결과로 정해지며, 기준은 [알림 정책서](../policy/notification.md)를 따른다.
+마케팅 수신 동의 알림은 회원이 알림 설정에서 마케팅 알림을 켠 결과로 만들어진다.
 저장 구조와 발송 처리는 [알림 설계서](../design/notification.md)를 따른다.
 
 [목록](README.md) | [공통 API 스펙](common.md) | [정책](../policy/notification.md)
@@ -73,7 +74,8 @@ HTTP `200 OK`를 반환한다.
   "data": {
     "isSettlementPushEnabled": true,
     "isReceivedPushEnabled": true,
-    "isExpensePushEnabled": false
+    "isExpensePushEnabled": false,
+    "isMarketingPushEnabled": false
   }
 }
 ```
@@ -88,7 +90,7 @@ HTTP `200 OK`를 반환한다.
 
 #### 처리 규칙
 
-회원이 설정을 바꾼 적이 없으면 서버는 세 값을 모두 `true`로 반환한다.
+회원이 설정을 바꾼 적이 없으면 서버는 `isSettlementPushEnabled`, `isReceivedPushEnabled`, `isExpensePushEnabled`를 `true`로, `isMarketingPushEnabled`를 `false`로 반환한다.
 
 ### NOTI-02 알림 설정 수정
 
@@ -113,10 +115,23 @@ Content-Type: `application/json`
 | `isSettlementPushEnabled` | Boolean | 선택 | 없음 | 정산 요청과 정산 취소 알림의 푸시 수신. 생략하면 유지. null 불가 |
 | `isReceivedPushEnabled` | Boolean | 선택 | 없음 | 수령 확인 알림의 푸시 수신. 생략하면 유지. null 불가 |
 | `isExpensePushEnabled` | Boolean | 선택 | 없음 | 지출 등록 알림의 푸시 수신. 생략하면 유지. null 불가 |
+| `isMarketingPushEnabled` | Boolean | 선택 | 없음 | 마케팅(광고성) 알림의 푸시 수신이자 광고성 정보 수신 동의. 생략하면 유지. null 불가 |
+| `platform` | String | 조건부 | 없음 | 설정을 바꾼 기기의 운영체제. `IOS`, `ANDROID`. `isMarketingPushEnabled`를 보낼 때 필수 |
+| `appVersion` | String | 조건부 | 없음 | 설정을 바꾼 시점의 앱 버전. 1~20자. `isMarketingPushEnabled`를 보낼 때 필수 |
 
 ```json
 {
   "isExpensePushEnabled": false
+}
+```
+
+마케팅 알림을 켜는 요청의 예시는 다음과 같다.
+
+```json
+{
+  "isMarketingPushEnabled": true,
+  "platform": "IOS",
+  "appVersion": "1.0.0"
 }
 ```
 
@@ -131,7 +146,8 @@ HTTP `200 OK`를 반환한다.
   "data": {
     "isSettlementPushEnabled": true,
     "isReceivedPushEnabled": true,
-    "isExpensePushEnabled": false
+    "isExpensePushEnabled": false,
+    "isMarketingPushEnabled": false
   }
 }
 ```
@@ -142,7 +158,7 @@ HTTP `200 OK`를 반환한다.
 
 | HTTP | 코드 | 조건 |
 | --- | --- | --- |
-| 400 | `COMMON_INVALID_REQUEST` | 필드가 null이거나 Boolean으로 바꿀 수 없는 값을 보냄 |
+| 400 | `COMMON_INVALID_REQUEST` | 필드가 null이거나 Boolean으로 바꿀 수 없는 값을 보냄. `isMarketingPushEnabled`를 보내면서 `platform`이나 `appVersion`이 없거나 올바르지 않음 |
 | 401 | `COMMON_UNAUTHORIZED` | Access Token이 없거나 만료되었거나 올바르지 않음 |
 
 #### 처리 규칙
@@ -150,6 +166,11 @@ HTTP `200 OK`를 반환한다.
 모든 필드를 생략하면 서버는 설정을 바꾸지 않고 현재 설정을 반환한다.
 설정은 회원 계정에 적용하므로, 한 기기에서 바꾸면 회원이 로그인한 다른 기기에도 같은 설정이 적용된다.
 설정은 푸시에만 적용하며, 서버는 설정과 관계없이 알림함에 알림을 저장한다([알림 설정](../policy/notification.md#알림-설정)).
+
+마케팅 알림 설정은 광고성 정보 수신 동의이므로 서버는 값이 바뀔 때 동의 기록을 남긴다. 저장 구조는 [알림 설계서](../design/notification.md#알림-설정)를 따른다.
+`isMarketingPushEnabled`가 현재 값과 같으면 서버는 동의 기록을 남기지 않고 알림도 만들지 않는다.
+`isMarketingPushEnabled`를 `true`로 바꾸면 서버는 커밋한 뒤 [마케팅 수신 동의 알림](../policy/notification.md#마케팅-수신-동의-알림)을 알림함에 저장하고 푸시로 보낸다.
+`isMarketingPushEnabled`를 `false`로 바꾸면 서버는 알림을 만들지 않는다.
 
 ## 푸시 토큰 API
 
@@ -304,6 +325,7 @@ HTTP `200 OK`를 반환한다.
 정렬 기준은 바꿀 수 없으므로 `sort` 파라미터는 받지 않는다.
 서버는 받은 지 30일이 지난 알림을 반환하지 않는다.
 서버는 `message`를 조회할 때의 여행 이름과 여행방 닉네임으로 만든다.
+마케팅 수신 동의 알림의 `message`는 여행과 관계없는 고정 문구다.
 `message`의 회원이 탈퇴했으면 서버는 그 회원을 `탈퇴한 사용자 N`으로 표시한다([알림 문구](../policy/notification.md#알림-문구)).
 
 앱은 `type`에 따라 [알림 종류](../policy/notification.md#알림-종류)의 화면을 연다.
@@ -441,8 +463,8 @@ HTTP `204 No Content`를 반환하며 응답 Body는 없다.
 | --- | --- | --- |
 | `notificationId` | 항상 | 알림함의 `notificationId`와 같은 알림 ID |
 | `type` | 항상 | [NotificationType](#notificationtype) |
-| `tripId` | 항상 | 알림이 생긴 여행 ID |
-| `settlementId` | `EXPENSE_CREATED`가 아닐 때 | 정산 ID |
+| `tripId` | `MARKETING_AGREED`가 아닐 때 | 알림이 생긴 여행 ID |
+| `settlementId` | `SETTLEMENT_REQUESTED`, `SETTLEMENT_CANCELED`, `TRANSFER_RECEIVED`일 때 | 정산 ID |
 | `expenseId` | `EXPENSE_CREATED`일 때 | 지출 ID |
 
 푸시의 `data`에는 `isTripAvailable`이 없다. 앱은 푸시를 받은 뒤 여행을 나갔거나 여행이 삭제됐을 수 있으므로, 화면을 열 때 받은 오류 응답에 따라 안내한다.
@@ -456,6 +478,7 @@ HTTP `204 No Content`를 반환하며 응답 Body는 없다.
 | `isSettlementPushEnabled` | Boolean | 아니요 | 항상 | 정산 요청과 정산 취소 알림의 푸시 수신 여부 |
 | `isReceivedPushEnabled` | Boolean | 아니요 | 항상 | 수령 확인 알림의 푸시 수신 여부 |
 | `isExpensePushEnabled` | Boolean | 아니요 | 항상 | 지출 등록 알림의 푸시 수신 여부 |
+| `isMarketingPushEnabled` | Boolean | 아니요 | 항상 | 마케팅(광고성) 알림의 푸시 수신 여부. 광고성 정보 수신 동의 여부와 같음 |
 
 ### NotificationSummary
 
@@ -464,10 +487,10 @@ HTTP `204 No Content`를 반환하며 응답 Body는 없다.
 | `notificationId` | String | 아니요 | 항상 | 알림 ID |
 | `type` | [NotificationType](#notificationtype) | 아니요 | 항상 | 알림 종류 |
 | `message` | String | 아니요 | 항상 | 알림함에 표시할 문구. 금액을 포함하지 않음 |
-| `tripId` | String | 아니요 | 항상 | 알림이 생긴 여행 ID |
-| `settlementId` | String | 예 | 항상 | 정산 ID. `EXPENSE_CREATED`이면 null |
+| `tripId` | String | 예 | 항상 | 알림이 생긴 여행 ID. `MARKETING_AGREED`이면 null |
+| `settlementId` | String | 예 | 항상 | 정산 ID. `EXPENSE_CREATED`와 `MARKETING_AGREED`이면 null |
 | `expenseId` | String | 예 | 항상 | 지출 ID. `EXPENSE_CREATED`가 아니면 null |
-| `isTripAvailable` | Boolean | 아니요 | 항상 | 여행이 삭제되지 않았고 요청한 회원이 그 여행에 참여 중이면 `true` |
+| `isTripAvailable` | Boolean | 아니요 | 항상 | 여행이 삭제되지 않았고 요청한 회원이 그 여행에 참여 중이면 `true`. `MARKETING_AGREED`이면 `false` |
 | `isRead` | Boolean | 아니요 | 항상 | 회원이 알림을 읽었으면 `true` |
 | `createdAt` | String | 아니요 | 항상 | ISO 8601 UTC. 알림을 받은 시각 |
 
@@ -485,6 +508,7 @@ HTTP `204 No Content`를 반환하며 응답 Body는 없다.
 | `SETTLEMENT_CANCELED` | 정산 취소 | `tripId`의 정산 내역 |
 | `TRANSFER_RECEIVED` | 수령 확인 | `settlementId`의 정산서 |
 | `EXPENSE_CREATED` | 지출 등록 | `expenseId`의 지출 상세 |
+| `MARKETING_AGREED` | 마케팅 수신 동의 | - |
 
 ## 오류 코드
 

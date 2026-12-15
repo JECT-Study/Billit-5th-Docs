@@ -196,5 +196,6 @@
 | 알림 종류 | `type` | 정산 취소 | `SETTLEMENT_CANCELED` | - | 관리자가 정산을 취소한 알림 |
 | 알림 종류 | `type` | 수령 확인 | `TRANSFER_RECEIVED` | `받았어요` | 수령인이 수령 확인을 한 알림 |
 | 알림 종류 | `type` | 지출 등록 | `EXPENSE_CREATED` | - | 새 지출을 저장한 알림 |
+| 알림 종류 | `type` | 마케팅 수신 동의 | `MARKETING_AGREED` | - | 회원이 마케팅 알림을 켜서 광고성 정보 수신에 동의했음을 알리는 알림 |
 
 알림 종류의 값은 [알림 API 스펙](../api-spec/notification.md#notificationtype)과 같다.
