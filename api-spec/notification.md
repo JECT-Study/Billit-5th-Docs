@@ -142,7 +142,7 @@ HTTP `200 OK`를 반환한다.
 
 | HTTP | 코드 | 조건 |
 | --- | --- | --- |
-| 400 | `COMMON_INVALID_REQUEST` | 필드에 null이나 Boolean이 아닌 값을 보냄 |
+| 400 | `COMMON_INVALID_REQUEST` | 필드가 null이거나 Boolean으로 바꿀 수 없는 값을 보냄 |
 | 401 | `COMMON_UNAUTHORIZED` | Access Token이 없거나 만료되었거나 올바르지 않음 |
 
 #### 처리 규칙
