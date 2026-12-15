@@ -7,12 +7,17 @@
 - [가입 API](#가입-api)
   - [USER-01 가입 정보 조회](#user-01-가입-정보-조회)
   - [USER-03 가입 완료](#user-03-가입-완료)
+- [선택 동의 API](#선택-동의-api)
+  - [USER-08 선택 동의 조회](#user-08-선택-동의-조회)
+  - [USER-09 선택 동의 변경](#user-09-선택-동의-변경)
 - [프로필 API](#프로필-api)
   - [USER-04 내 프로필 조회](#user-04-내-프로필-조회)
   - [USER-05 프로필 이미지 변경](#user-05-프로필-이미지-변경)
 - [회원 탈퇴 API](#회원-탈퇴-api)
   - [USER-06 탈퇴 영향 조회](#user-06-탈퇴-영향-조회)
   - [USER-07 회원 탈퇴](#user-07-회원-탈퇴)
+- [공통 모델](#공통-모델)
+  - [OptionalConsents](#optionalconsents)
 - [오류 코드](#오류-코드)
 
 ## 문서 범위
@@ -27,6 +32,8 @@
 | --- | --- | --- | --- |
 | [가입 정보 조회](#user-01-가입-정보-조회) | `GET` | `/api/v1/me/registration` | 소셜 로그인 완료, 가입 미완료 |
 | [가입 완료](#user-03-가입-완료) | `POST` | `/api/v1/me/registration` | 소셜 로그인 완료, 가입 미완료 |
+| [선택 동의 조회](#user-08-선택-동의-조회) | `GET` | `/api/v1/me/optional-consents` | 로그인 필요 |
+| [선택 동의 변경](#user-09-선택-동의-변경) | `PATCH` | `/api/v1/me/optional-consents` | 로그인 필요 |
 | [내 프로필 조회](#user-04-내-프로필-조회) | `GET` | `/api/v1/me` | 로그인 필요 |
 | [프로필 이미지 변경](#user-05-프로필-이미지-변경) | `PUT` | `/api/v1/me/profile-image` | 로그인 필요 |
 | [탈퇴 영향 조회](#user-06-탈퇴-영향-조회) | `GET` | `/api/v1/me/withdrawal-preview` | 로그인 필요 |
@@ -45,6 +52,8 @@
 #### 설명
 
 가입 시 동의할 약관 목록을 조회한다.
+목록에는 서비스 이용약관(필수)과 선택 동의 항목인 영수증 인식을 위한 개인정보 국외 이전, 앱 이용 통계 분석, 앱 오류 분석이 들어간다.
+개인정보 처리방침은 동의 항목이 아니므로 목록에 넣지 않고, 만 18세 이상 확인은 [가입 완료](#user-03-가입-완료)의 `isAgeEligible`로 받는다.
 
 #### 요청
 
@@ -77,9 +86,15 @@ HTTP `200 OK`를 반환한다.
     "terms": [
       {
         "termsId": "1",
-        "title": "개인정보 수집 및 이용 동의",
+        "title": "서비스 이용약관",
         "isRequired": true,
-        "contentUrl": "https://example.com/terms/privacy/v1"
+        "contentUrl": "https://example.com/terms/service/v1"
+      },
+      {
+        "termsId": "2",
+        "title": "영수증 인식을 위한 개인정보 국외 이전",
+        "isRequired": false,
+        "contentUrl": "https://example.com/terms/overseas-transfer/v1"
       }
     ]
   }
@@ -121,7 +136,7 @@ Content-Type: `application/json`
 
 | 필드 | 타입 | 필수 | 기본값 | 규칙 |
 | --- | --- | --- | --- | --- |
-| `isAgeEligible` | Boolean | 필수 | 없음 | 만 18세 이상인지 확인한 값. `true`만 허용하며 값 자체는 저장하지 않는다. |
+| `isAgeEligible` | Boolean | 필수 | 없음 | 만 18세 이상인지 확인한 값. `true`만 허용한다. 서버는 확인 일시를 약관 동의 기록과 함께 저장한다. |
 | `platform` | String | 필수 | 없음 | 약관에 동의한 기기의 운영체제. `IOS`, `ANDROID` |
 | `appVersion` | String | 필수 | 없음 | 약관에 동의한 시점의 앱 버전. 1~20자. 약관 동의 기록에 저장한다. |
 | `agreements` | Array | 필수 | 없음 | 앱에 표시한 약관 버전별 동의 여부 |
@@ -178,10 +193,127 @@ HTTP `200 OK`를 반환한다.
 #### 처리 규칙
 
 서버는 필수 동의와 만 18세 이상 확인을 검증한다.
+서버는 만 18세 이상 확인과 약관별 동의 여부를 가입 완료와 같은 트랜잭션에서 [동의 기록](../design/user.md#가입-동의와-선택-동의)에 저장한다.
+가입할 때 마케팅 수신 동의는 받지 않는다. 마케팅 수신 동의는 가입한 뒤 [알림 설정](notification.md#noti-02-알림-설정-수정)에서 켠다.
 가입을 완료하는 회원에게 서버는 임의 닉네임을 부여한다. 조합 방식은 [닉네임](../policy/user.md#닉네임)을 따른다.
 가입 완료 응답을 받지 못하면 앱은 같은 가입 전용 토큰과 같은 가입 내용으로 재시도해 회원용 Access Token과 Refresh Token을 받는다.
 재시도를 받아도 서버는 회원과 동의 기록을 중복 생성하거나 가입 정보를 다시 변경하지 않는다.
 재시도를 받는 기간과 회원용 토큰을 새로 발급하는 방식은 [가입 전용 토큰 설계](../design/authentication.md#가입-전용-토큰)를 따른다.
+
+## 선택 동의 API
+
+### USER-08 선택 동의 조회
+
+`GET /api/v1/me/optional-consents`
+
+#### 인증
+
+가입을 완료한 회원만 요청할 수 있다. Access Token 전달 방식은 [공통 인증](common.md#인증과-권한)을 따른다.
+
+#### 설명
+
+본인의 선택 동의 항목별 현재 동의 여부를 조회한다.
+마케팅 수신 동의는 이 API가 아니라 [알림 설정 조회](notification.md#noti-01-알림-설정-조회)로 조회한다.
+
+#### 요청
+
+요청 Body는 보내지 않는다.
+
+#### 성공 응답
+
+HTTP `200 OK`를 반환한다.
+
+공통 응답의 `data`는 [OptionalConsents](#optionalconsents)이다.
+
+```json
+{
+  "data": {
+    "isOverseasTransferAgreed": true,
+    "isUsageAnalyticsAgreed": false,
+    "isErrorAnalyticsAgreed": false
+  }
+}
+```
+
+#### 오류
+
+[공통 오류 응답](common.md#오류-응답)을 따른다.
+
+| HTTP | 코드 | 조건 |
+| --- | --- | --- |
+| 401 | `COMMON_UNAUTHORIZED` | Access Token이 없거나 만료되었거나 올바르지 않음 |
+
+#### 처리 규칙
+
+서버는 항목마다 가장 최근의 동의 기록이 동의이면 `true`를 반환한다.
+항목의 동의 기록이 없으면 서버는 `false`를 반환한다.
+
+### USER-09 선택 동의 변경
+
+`PATCH /api/v1/me/optional-consents`
+
+#### 인증
+
+가입을 완료한 회원만 요청할 수 있다. Access Token 전달 방식은 [공통 인증](common.md#인증과-권한)을 따른다.
+
+#### 설명
+
+본인의 선택 동의를 철회하거나 다시 동의한다.
+영수증 인식은 `isOverseasTransferAgreed`가 `true`인 회원만 쓸 수 있다([영수증 인식](../policy/expense.md#이미지-처리와-결제-정보)).
+
+#### 요청
+
+##### Body
+
+Content-Type: `application/json`
+
+| 필드 | 타입 | 필수 | 기본값 | 규칙 |
+| --- | --- | --- | --- | --- |
+| `isOverseasTransferAgreed` | Boolean | 선택 | 없음 | 영수증 인식을 위한 개인정보 국외 이전 동의. 생략하면 유지. null 불가 |
+| `isUsageAnalyticsAgreed` | Boolean | 선택 | 없음 | 앱 이용 통계 분석 동의. 생략하면 유지. null 불가 |
+| `isErrorAnalyticsAgreed` | Boolean | 선택 | 없음 | 앱 오류 분석 동의. 생략하면 유지. null 불가 |
+| `platform` | String | 조건부 | 없음 | 동의를 바꾼 기기의 운영체제. `IOS`, `ANDROID`. 동의 필드를 하나 이상 보낼 때 필수 |
+| `appVersion` | String | 조건부 | 없음 | 동의를 바꾼 시점의 앱 버전. 1~20자. 동의 필드를 하나 이상 보낼 때 필수 |
+
+```json
+{
+  "isOverseasTransferAgreed": false,
+  "platform": "ANDROID",
+  "appVersion": "1.0.0"
+}
+```
+
+#### 성공 응답
+
+HTTP `200 OK`를 반환한다.
+
+공통 응답의 `data`는 변경을 반영한 [OptionalConsents](#optionalconsents)이다.
+
+```json
+{
+  "data": {
+    "isOverseasTransferAgreed": false,
+    "isUsageAnalyticsAgreed": false,
+    "isErrorAnalyticsAgreed": false
+  }
+}
+```
+
+#### 오류
+
+[공통 오류 응답](common.md#오류-응답)을 따른다.
+
+| HTTP | 코드 | 조건 |
+| --- | --- | --- |
+| 400 | `COMMON_INVALID_REQUEST` | 동의 필드가 null이거나 Boolean으로 바꿀 수 없는 값을 보냄. 동의 필드를 보내면서 `platform`이나 `appVersion`이 없거나 올바르지 않음 |
+| 401 | `COMMON_UNAUTHORIZED` | Access Token이 없거나 만료되었거나 올바르지 않음 |
+
+#### 처리 규칙
+
+모든 동의 필드를 생략하면 서버는 동의를 바꾸지 않고 현재 동의 여부를 반환한다.
+요청한 값이 현재 동의 여부와 같은 항목은 서버가 동의 기록을 새로 남기지 않는다.
+값이 바뀐 항목마다 서버는 동의 경로를 설정으로 한 동의 기록을 남긴다. 저장 구조는 [유저 설계서](../design/user.md#가입-동의와-선택-동의)를 따른다.
+마케팅 수신 동의는 이 API로 바꾸지 않는다. 이 API로 보내도 정의하지 않은 필드로 보고 `400 COMMON_INVALID_REQUEST`를 반환한다.
 
 ## 프로필 API
 
@@ -442,6 +574,16 @@ HTTP `204 No Content`를 반환한다. 응답 Body는 없다.
 기록을 삭제한 뒤에도 서버는 다른 참여자의 수령 확인을 유지한다.
 탈퇴 회원 표시, 상세 품목 비노출, 양쪽 탈퇴 관계 비노출, 정산 완료 때 즉시 삭제와 탈퇴일 기준 최대 90일 보존은 [회원 탈퇴 정책](../policy/user.md#공동-기록과-미완료-정산)을 따른다.
 서버는 탈퇴 사유를 회원 ID 없이 저장한다. 저장 구조는 [유저 설계서](../design/user.md#저장-데이터)를 따른다.
+
+## 공통 모델
+
+### OptionalConsents
+
+| 필드 | 타입 | nullable | 포함 조건 | 설명 |
+| --- | --- | --- | --- | --- |
+| `isOverseasTransferAgreed` | Boolean | 아니요 | 항상 | 영수증 인식을 위한 개인정보 국외 이전 동의 여부 |
+| `isUsageAnalyticsAgreed` | Boolean | 아니요 | 항상 | 앱 이용 통계 분석 동의 여부 |
+| `isErrorAnalyticsAgreed` | Boolean | 아니요 | 항상 | 앱 오류 분석 동의 여부 |
 
 ## 오류 코드
 

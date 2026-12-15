@@ -900,6 +900,7 @@ JSON Part `request`의 필드:
 | 400 | `EXPENSE_NOT_RECEIPT` | 인식 서비스가 이미지를 영수증이 아니라고 판단함 |
 | 401 | `COMMON_UNAUTHORIZED` | Access Token이 없거나 만료되었거나 올바르지 않음 |
 | 403 | `COMMON_FORBIDDEN` | 로그인했지만 요청 대상에 대한 조회 또는 변경 권한이 없음 |
+| 403 | `EXPENSE_RECEIPT_CONSENT_REQUIRED` | 회원이 영수증 인식을 위한 개인정보 국외 이전에 동의하지 않았거나 동의를 철회함 |
 | 404 | `COMMON_NOT_FOUND` | 경로에 지정한 ID에 해당하는 대상을 찾을 수 없음 |
 | 409 | `EXPENSE_TRIP_NOT_CONFIRMED` | 확정 전 여행 |
 | 413 | `EXPENSE_RECEIPT_TOO_LARGE` | 이미지가 15 MiB를 넘거나 요청 전체가 16 MiB를 넘음. 서버 앞단에서 먼저 거절하면 응답 Body 없이 413이 올 수 있음 |
@@ -909,6 +910,7 @@ JSON Part `request`의 필드:
 
 #### 처리 규칙
 
+서버는 이미지를 처리하기 전에 요청한 회원의 국외 이전 동의를 확인한다. 동의하지 않았거나 철회했으면 서버는 이미지를 외부 인식 서비스로 보내지 않고 `403 EXPENSE_RECEIPT_CONSENT_REQUIRED`를 반환한다. 동의는 [선택 동의 API](user.md#user-09-선택-동의-변경)로 바꾼다.
 서버는 인식만으로 지출을 저장하지 않는다.
 인식에 실패하면 회원은 다시 시도하거나 직접 입력할 수 있다.
 서버는 작업을 접수한 뒤 따로 조회하는 비동기 방식을 쓰지 않는다.
@@ -1740,6 +1742,7 @@ HTTP `200 OK`를 반환한다.
 | 409 | `EXPENSE_PAYER_WITHDRAWN` | 결제자가 탈퇴한 지출을 수정하려 함 |
 | 400 | `EXPENSE_INVALID_SHARES` | 결제자나 부담자로 지정할 수 없는 참여자가 있음 |
 | 400 | `EXPENSE_NOT_RECEIPT` | 인식 서비스가 이미지를 영수증이 아니라고 판단함 |
+| 403 | `EXPENSE_RECEIPT_CONSENT_REQUIRED` | 영수증 인식을 위한 개인정보 국외 이전에 동의하지 않은 회원 |
 | 413 | `EXPENSE_RECEIPT_TOO_LARGE` | 허용 용량을 초과한 이미지 |
 | 415 | `EXPENSE_RECEIPT_UNSUPPORTED` | 지원하지 않는 영수증 이미지 형식 |
 | 503 | `EXPENSE_RECOGNITION_UNAVAILABLE` | 외부 인식 기능을 일시적으로 사용할 수 없음 |
