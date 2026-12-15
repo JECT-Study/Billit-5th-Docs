@@ -102,7 +102,7 @@ operationId는 백엔드 [API 문서 기준](https://github.com/JECT-Study/Billi
 
 HTTP `200 OK`를 반환한다. 공통 응답의 `data`는 Array&lt;[TripListItem](#triplistitem)&gt;이고, 응답 최상위 `page`는 [Page](common.md#page)를 따른다.
 
-서버는 최근에 만든 여행부터 정렬해 반환한다. 만든 시각이 같으면 여행 ID가 큰 여행을 먼저 둔다.
+서버는 여행 시작일과 요청한 `today`의 날짜 차이가 작은 여행부터 정렬해 반환한다. 날짜 차이가 같으면 최근에 만든 여행을, 만든 시각도 같으면 여행 ID가 큰 여행을 먼저 둔다.
 
 ```json
 {
