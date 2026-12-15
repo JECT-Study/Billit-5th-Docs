@@ -1037,7 +1037,7 @@ HTTP `201 Created`와 생성한 지출 임시저장본의 주소(`/api/v1/trips/
 | --- | --- | --- |
 | 400 | `COMMON_INVALID_REQUEST` | `tripId`가 숫자 ID 형식이 아님 |
 | 400 | `COMMON_INVALID_REQUEST` | `Idempotency-Key`가 없거나 UUID 형식이 아님 |
-| 400 | `COMMON_INVALID_REQUEST` | `name`이 없거나 null이거나 공백뿐이거나 50자를 넘음 |
+| 400 | `COMMON_INVALID_REQUEST` | `name`이 없거나 null이거나 공백뿐이거나 20자를 넘음 |
 | 400 | `COMMON_INVALID_REQUEST` | 보낸 값의 형식이나 범위가 [ExpenseDraftInput](#expensedraftinput)의 규칙과 다름 |
 | 400 | `COMMON_INVALID_REQUEST` | 정의하지 않은 필드를 보냄 |
 | 401 | `COMMON_UNAUTHORIZED` | Access Token이 없거나 만료되었거나 올바르지 않음 |
@@ -1354,7 +1354,7 @@ HTTP `200 OK`를 반환한다.
 | HTTP | 코드 | 조건 |
 | --- | --- | --- |
 | 400 | `COMMON_INVALID_REQUEST` | `tripId`나 `expenseDraftId`가 숫자 ID 형식이 아님 |
-| 400 | `COMMON_INVALID_REQUEST` | `name`이 없거나 null이거나 공백뿐이거나 50자를 넘음 |
+| 400 | `COMMON_INVALID_REQUEST` | `name`이 없거나 null이거나 공백뿐이거나 20자를 넘음 |
 | 400 | `COMMON_INVALID_REQUEST` | 보낸 값의 형식이나 범위가 [ExpenseDraftInput](#expensedraftinput)의 규칙과 다름 |
 | 400 | `COMMON_INVALID_REQUEST` | 정의하지 않은 필드를 보냄 |
 | 401 | `COMMON_UNAUTHORIZED` | Access Token이 없거나 만료되었거나 올바르지 않음 |
@@ -1583,7 +1583,7 @@ HTTP `200 OK`를 반환한다.
 
 | 필드 | 타입 | 필수 | 기본값 | 규칙 |
 | --- | --- | --- | --- | --- |
-| `name` | String | 필수 | 없음 | 지출명. 1~50자이며 공백이 아닌 문자를 하나 이상 포함한다. |
+| `name` | String | 필수 | 없음 | 지출명. 1~20자이며 공백이 아닌 문자를 하나 이상 포함한다. |
 | `splitType` | String | 필수 | 없음 | `EQUAL`은 전체 1/N, `BY_ITEM`은 품목별 분배다. |
 | `currency` | String | 필수 | 없음 | `KRW`, `JPY`, `USD`, `EUR`, `CNY` 중 하나. |
 | `paidDate` | String | 필수 | 없음 | YYYY-MM-DD. 사용자가 입력한 현지 결제 날짜. 시각은 수집하지 않으며 UTC 변환 없음. |
@@ -1624,7 +1624,7 @@ HTTP `200 OK`를 반환한다.
 
 | 필드 | 타입 | nullable | 포함 조건 | 설명 |
 | --- | --- | --- | --- | --- |
-| `name` | String | 예 | 항상 | 지출명으로 쓸 가맹점 이름. 인식하지 못하면 null. 사용자 확인과 수정 전 데이터이며 지출명 최대 길이(50자)를 넘을 수 있다. |
+| `name` | String | 예 | 항상 | 지출명으로 쓸 가맹점 이름. 인식하지 못하면 null. 사용자 확인과 수정 전 데이터이며 지출명 최대 길이(20자)를 넘을 수 있다. |
 | `paidDate` | String | 예 | 항상 | YYYY-MM-DD. 영수증의 현지 결제 날짜. 인식 실패 시 null. 시각은 반환하지 않음. |
 | `currency` | String | 예 | 항상 | KRW, JPY, USD, EUR, CNY 중 하나. 인식하지 못했거나 그 밖의 통화면 null. |
 | `amount` | String | 예 | 항상 | 소수점 이하 2자리 할인 후 결제액. 상품 할인과 전체 할인을 모두 적용한 뒤 실제로 결제한 총액이며 세금과 봉사료를 포함한다. [ExpenseInput](#expenseinput)의 `amount`와 같은 뜻이다. 인식 실패 시 null. |
@@ -1696,7 +1696,7 @@ HTTP `200 OK`를 반환한다.
 
 | 필드 | 타입 | 필수 | 기본값 | 규칙 |
 | --- | --- | --- | --- | --- |
-| `name` | String | 필수 | 없음 | 지출명. 1~50자이며 공백이 아닌 문자를 하나 이상 포함한다. |
+| `name` | String | 필수 | 없음 | 지출명. 1~20자이며 공백이 아닌 문자를 하나 이상 포함한다. |
 | `splitType` | String | 선택 | `EQUAL` | `EQUAL`은 전체 1/N, `BY_ITEM`은 품목별 분배다. 생략하거나 null이면 `EQUAL`로 저장한다. |
 | `currency` | String | 선택 | 없음 | `KRW`, `JPY`, `USD`, `EUR`, `CNY` 중 하나. |
 | `paidDate` | String | 선택 | 없음 | YYYY-MM-DD. 회원이 입력한 현지 결제 날짜. |
