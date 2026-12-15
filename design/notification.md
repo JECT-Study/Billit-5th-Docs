@@ -56,7 +56,7 @@ sequenceDiagram
 - 로그아웃하면 서버는 한 트랜잭션에서 세션의 `revoked_at`을 기록하고 그 세션의 `push_device` 행을 삭제한다.
 - 회원이 탈퇴하면 서버는 탈퇴 트랜잭션에서 그 회원의 `push_device` 행을 `auth_session` 행보다 먼저 삭제한다.
 - 리프레시 토큰 재사용으로 세션을 종료하면 서버는 `push_device` 행을 삭제하지 않는다. 발송할 때 종료된 세션의 토큰을 제외한다([쿼리](#쿼리-2)).
-- Expo가 토큰을 쓸 수 없다고 응답하면 서버는 그 토큰의 `push_device` 행을 삭제한다([발송 실패 처리](#실패-처리-1)).
+- Expo가 토큰을 쓸 수 없다고 응답하면 서버는 그 토큰의 `push_device` 행을 삭제한다([발송 실패 처리](#실패-처리-2)).
 
 ### 쿼리
 
@@ -126,7 +126,8 @@ WHERE push_device.auth_session_id <> EXCLUDED.auth_session_id;
 
 ## 알림 설정
 
-서버는 회원이 설정을 처음 바꿀 때 `notification_setting` 행을 만들고, 행이 없는 회원은 세 설정이 모두 켜진 것으로 본다.
+서버는 회원이 설정을 처음 바꿀 때 `notification_setting` 행을 만들고, 행이 없는 회원은 정산 요청, 수령 확인과 지출 등록 설정이 모두 켜진 것으로 본다.
+마케팅 알림 설정은 광고성 정보 수신 동의이므로 `notification_setting`이 아니라 `member.marketing_push_agreed_at`에 저장한다. 저장 구조는 [유저 설계서](user.md#가입-동의와-선택-동의)를 따른다.
 
 ### 저장 데이터
 
@@ -140,6 +141,41 @@ WHERE push_device.auth_session_id <> EXCLUDED.auth_session_id;
 
 - 서버는 가입할 때 `notification_setting` 행을 만들지 않는다. 기존 회원의 행을 미리 만들 필요가 없다.
 - 회원이 탈퇴하면 서버는 탈퇴 트랜잭션에서 그 회원의 `notification_setting` 행을 삭제한다.
+- 마케팅 알림 설정은 `member.marketing_push_agreed_at`이 NULL이면 꺼짐, 값이 있으면 켜짐이다. 가입한 직후에는 NULL이다.
+
+### 처리 흐름
+
+다음은 마케팅 알림을 켜는 요청의 호출 순서다.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant App as 앱
+    participant Server as 서버
+    participant Worker as 알림 작업
+    participant DB as DB
+    participant Expo as Expo Push Service
+
+    App->>Server: PATCH /api/v1/me/notification-settings
+    Server->>DB: BEGIN
+    Server->>DB: 회원 행 SELECT FOR NO KEY UPDATE
+    Server->>DB: marketing_push_agreed_at 조건부 UPDATE
+    alt 1건 갱신
+        Server->>DB: member_consent INSERT
+        Server->>DB: COMMIT
+        Server-)Worker: 마케팅 수신 동의 알림 이벤트
+        Server-->>App: 200 OK
+        Worker->>DB: notification INSERT와 COMMIT
+        Worker->>Expo: POST /--/api/v2/push/send
+    else 0건 갱신
+        Server->>DB: COMMIT
+        Server-->>App: 200 OK
+    end
+```
+
+- 마케팅 알림을 끄는 요청은 `marketing_push_agreed_at`을 NULL로 바꾸고 `agreed = false`인 `member_consent` 행을 추가하며, 알림 이벤트를 발행하지 않는다.
+- 같은 요청에 다른 설정이 있으면 서버는 같은 트랜잭션에서 `notification_setting`도 함께 바꾼다.
+- 알림 작업은 [알림 발송과 알림함](#알림-발송과-알림함)과 같은 순서로 알림을 저장하고 푸시를 보내며, 받는 회원은 요청한 회원 본인이다.
 
 ### 쿼리
 
@@ -158,9 +194,45 @@ ON CONFLICT (member_id) DO UPDATE SET
     updated_at = :now;
 ```
 
+다음 쿼리는 마케팅 알림을 켜고, 이미 켜져 있으면 바꾸지 않는다.
+갱신이 1건이면 서버는 같은 트랜잭션에서 `MARKETING` 현재 약관에 `channel = 'PUSH'`, `agreed = TRUE`, `source = 'SETTINGS'`인 `member_consent` 행을 추가한다.
+
+```sql
+UPDATE member
+SET marketing_push_agreed_at = :now
+WHERE id = :memberId AND status = 'ACTIVE' AND marketing_push_agreed_at IS NULL;
+```
+
+다음 쿼리는 마케팅 알림을 끄고, 이미 꺼져 있으면 바꾸지 않는다.
+갱신이 1건이면 서버는 `agreed = FALSE`인 `member_consent` 행을 추가한다.
+
+```sql
+UPDATE member
+SET marketing_push_agreed_at = NULL
+WHERE id = :memberId AND status = 'ACTIVE' AND marketing_push_agreed_at IS NOT NULL;
+```
+
+### 트랜잭션과 동시성
+
+- 서버는 마케팅 알림 설정의 변경, 동의 기록 추가와 `notification_setting`의 변경을 한 트랜잭션에서 처리하고, 커밋한 뒤에 성공 응답을 보낸다.
+- 서버는 회원 행을 `FOR NO KEY UPDATE`로 먼저 잠근다. 같은 회원의 동시 변경이 같은 동의 기록을 중복해서 추가하는 것을 막고, 탈퇴와 겹치면 탈퇴 트랜잭션과 순서를 정하기 위해서다.
+- 회원이 탈퇴했으면 서버는 `401`로 거절하고 설정과 동의 기록을 바꾸지 않는다.
+- 조건부 갱신이 0건이면 서버는 동의 기록을 추가하지 않고 알림 이벤트도 발행하지 않는다.
+
+### 실패 처리
+
+- 마케팅 알림 설정 변경이나 동의 기록 추가가 실패하면 서버는 변경을 모두 롤백하고 `500`으로 응답한다.
+- 현재 `MARKETING` 약관 행이 없으면 서버는 변경을 모두 롤백하고 `500`으로 응답한다.
+
 ### 검증
 
-- 설정을 바꾼 적이 없는 회원이 조회하면 서버는 세 설정을 모두 `true`로 반환한다.
+- 설정을 바꾼 적이 없는 회원이 조회하면 서버는 정산 요청, 수령 확인과 지출 등록 설정을 `true`로, 마케팅 알림 설정을 `false`로 반환한다.
+- 회원이 마케팅 알림을 켜면 서버는 `marketing_push_agreed_at`에 시각을 채우고 `agreed = true`, `source = SETTINGS`인 동의 기록을 추가한다.
+- 회원이 마케팅 알림을 끄면 서버는 `marketing_push_agreed_at`을 NULL로 바꾸고 `agreed = false`인 동의 기록을 추가한다.
+- 이미 켜진 마케팅 알림을 다시 켜면 서버는 동의 기록을 추가하지 않고 알림도 만들지 않는다.
+- 회원이 마케팅 알림을 켜면 서버는 그 회원의 알림함에 마케팅 수신 동의 알림을 저장하고 푸시를 보낸다.
+- 회원이 마케팅 알림을 끄면 서버는 알림을 저장하지 않는다.
+- 마케팅 알림을 켜면서 `platform`이나 `appVersion`을 보내지 않으면 서버는 `400`으로 거절하고 설정을 바꾸지 않는다.
 - 회원이 `isExpensePushEnabled`만 `false`로 보내면 서버는 나머지 두 설정을 바꾸지 않는다.
 - 모든 필드를 생략하면 서버는 설정을 바꾸지 않는다.
 - 필드에 null을 보내면 서버는 `400`으로 거절한다.
@@ -176,10 +248,10 @@ ON CONFLICT (member_id) DO UPDATE SET
 | --- | --- | --- | --- |
 | `notification.id` | `BIGINT` | PK | 알림 ID |
 | `notification.member_id` | `BIGINT` | NOT NULL, FK `member.id` | 알림을 받은 회원 |
-| `notification.type` | `notification_type` | NOT NULL | 알림 종류. `SETTLEMENT_REQUESTED`, `SETTLEMENT_CANCELED`, `TRANSFER_RECEIVED`, `EXPENSE_CREATED` 중 하나 |
-| `notification.trip_id` | `BIGINT` | NOT NULL, FK `trip.id` | 알림이 생긴 여행 |
+| `notification.type` | `notification_type` | NOT NULL | 알림 종류. `SETTLEMENT_REQUESTED`, `SETTLEMENT_CANCELED`, `TRANSFER_RECEIVED`, `EXPENSE_CREATED`, `MARKETING_AGREED` 중 하나 |
+| `notification.trip_id` | `BIGINT` | NULL, FK `trip.id` | 알림이 생긴 여행. NULL이면 마케팅 수신 동의 알림 |
 | `notification.actor_trip_member_id` | `BIGINT` | NULL, FK `trip_member.id` | 문구의 `○○`에 들어갈 참여자. 수령 확인은 수령인, 지출 등록은 기록자. NULL이면 정산 요청이나 정산 취소 |
-| `notification.settlement_id` | `BIGINT` | NULL, FK `settlement.id` | 알림의 정산. NULL이면 지출 등록 |
+| `notification.settlement_id` | `BIGINT` | NULL, FK `settlement.id` | 알림의 정산. NULL이면 지출 등록이나 마케팅 수신 동의 |
 | `notification.expense_id` | `BIGINT` | NULL, FK `expense.id` | 알림의 지출. NULL이면 지출 등록이 아님 |
 | `notification.created_at` | `TIMESTAMPTZ` | NOT NULL | 알림을 저장한 시각 |
 | `notification.read_at` | `TIMESTAMPTZ` | NULL | 회원이 알림을 읽은 시각. NULL이면 읽지 않은 알림 |
@@ -187,10 +259,11 @@ ON CONFLICT (member_id) DO UPDATE SET
 | `push_ticket.push_token` | `VARCHAR(255)` | NOT NULL | 티켓을 받은 푸시 토큰 |
 | `push_ticket.created_at` | `TIMESTAMPTZ` | NOT NULL | 발송을 요청한 시각 |
 
-- `notification`에는 `CHECK ((type = 'EXPENSE_CREATED') = (expense_id IS NOT NULL))`, `CHECK ((type = 'EXPENSE_CREATED') = (settlement_id IS NULL))`, `CHECK ((type IN ('TRANSFER_RECEIVED', 'EXPENSE_CREATED')) = (actor_trip_member_id IS NOT NULL))` 제약을 둔다.
+- `notification`에는 `CHECK ((type = 'EXPENSE_CREATED') = (expense_id IS NOT NULL))`, `CHECK ((type IN ('EXPENSE_CREATED', 'MARKETING_AGREED')) = (settlement_id IS NULL))`, `CHECK ((type IN ('TRANSFER_RECEIVED', 'EXPENSE_CREATED')) = (actor_trip_member_id IS NOT NULL))`, `CHECK ((type = 'MARKETING_AGREED') = (trip_id IS NULL))` 제약을 둔다.
 - `notification`에는 목록 조회를 위해 `(member_id, created_at DESC, id DESC)` 인덱스를, 보관 기간 삭제를 위해 `created_at` 인덱스를 둔다.
 - 서버는 알림 문구와 금액을 `notification`에 저장하지 않는다.
-- `push_ticket`은 [처리 흐름](#처리-흐름-1)의 영수증 확인이 끝나면 삭제한다. `push_token`은 `push_device`가 삭제돼도 결과를 확인할 수 있도록 FK를 두지 않는다.
+- 마케팅 수신 동의 알림의 문구는 고정이므로 여행 이름과 참여자 이름을 읽지 않고 문구를 만든다([알림 문구](../policy/notification.md#마케팅-수신-동의-알림)).
+- `push_ticket`은 [처리 흐름](#처리-흐름-2)의 영수증 확인이 끝나면 삭제한다. `push_token`은 `push_device`가 삭제돼도 결과를 확인할 수 있도록 FK를 두지 않는다.
 
 ### 처리 흐름
 
@@ -239,7 +312,7 @@ Expo는 발송 요청에 티켓을 먼저 돌려주고, 실제 전달 결과는 
 - 서버 배치는 매일 받은 지 30일이 지난 `notification` 행을 삭제한다.
 - 서버는 문구의 여행 이름과 `○○`을 조회할 때의 `trip.name`과 `trip_member.trip_nickname`으로 만든다.
 - `○○`의 참여자가 탈퇴 회원이면 서버는 [유저 설계서](user.md#처리-흐름)와 같은 방식으로 `탈퇴한 사용자 N`을 계산한다.
-- `isTripAvailable`은 여행의 `deleted_at`이 NULL이고 받은 회원의 `trip_member.status`가 `MEMBER`일 때 `true`다.
+- `isTripAvailable`은 여행의 `deleted_at`이 NULL이고 받은 회원의 `trip_member.status`가 `MEMBER`일 때 `true`다. 마케팅 수신 동의 알림은 여행이 없으므로 `false`다.
 
 다음은 읽음 처리다.
 
@@ -375,6 +448,8 @@ WHERE member_id = :memberId
 - 비로그인 참여자와 나간 회원에게 서버는 알림을 저장하지 않는다.
 - 원인 트랜잭션이 롤백되면 서버는 알림을 저장하지 않는다.
 - 푸시 설정을 끈 회원에게 서버는 알림함 행을 저장하고 푸시를 보내지 않는다.
+- 마케팅 수신 동의 알림은 `trip_id`가 NULL로 저장되고, 알림함 목록에서 `tripId`가 null이며 `isTripAvailable`이 `false`다.
+- 마케팅 수신 동의 알림의 푸시는 `member.marketing_push_agreed_at`이 NULL이 아닌 회원에게만 보낸다.
 - 종료된 세션의 토큰으로 서버는 푸시를 보내지 않는다.
 - 영수증이 `DeviceNotRegistered`이면 서버는 그 토큰의 `push_device` 행을 삭제한다.
 - 받은 지 30일이 지난 알림은 알림함 조회에 포함되지 않는다.
