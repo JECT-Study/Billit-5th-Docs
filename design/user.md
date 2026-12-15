@@ -2,7 +2,7 @@
 
 ## 개요
 
-이 설계서는 회원 행의 저장 구조, 프로필 이미지의 저장과 변경, 회원이 탈퇴할 때 서버가 데이터를 삭제하고 보존하는 처리를 다룬다.
+이 설계서는 회원 행의 저장 구조, 가입 동의와 선택 동의의 기록, 프로필 이미지의 저장과 변경, 회원이 탈퇴할 때 서버가 데이터를 삭제하고 보존하는 처리를 다룬다.
 가입 중 회원 행과 가입 전용 토큰은 [인증 설계서](authentication.md#가입-전용-토큰)를 따른다.
 업무 규칙은 [유저 정책서](../policy/user.md)를 따른다.
 
@@ -168,6 +168,131 @@ sequenceDiagram
 - 프로필 이미지를 등록한 회원이 탈퇴하면 서버는 그 이미지 파일을 삭제한다.
 - 프로필 이미지 파일을 삭제하지 못해도 서버는 탈퇴를 완료한다.
 - 탈퇴 트랜잭션이 롤백되면 서버는 프로필 이미지 파일을 삭제하지 않는다.
+
+## 가입 동의와 선택 동의
+
+가입할 때 받는 동의 항목과 가입 뒤 선택 동의의 변경 기준은 [유저 정책서](../policy/user.md#가입-완료-조건)를 따른다.
+마케팅 수신 동의는 [알림 설계서](notification.md#알림-설정)에서 다룬다.
+
+### 저장 데이터
+
+| 이름 | 타입 | 제약 | 뜻 |
+| --- | --- | --- | --- |
+| `policy.id` | `BIGINT` | PK | 약관 버전 ID. API의 `termsId` |
+| `policy.type` | `policy_type` | NOT NULL | 약관 종류. `TERMS`, `PRIVACY`, `MARKETING`, `OCR`, `AGE`, `USAGE_ANALYTICS`, `ERROR_ANALYTICS` 중 하나 |
+| `policy.version` | `VARCHAR(20)` | NOT NULL | 약관 버전. `(type, version)`은 중복할 수 없음 |
+| `policy.title` | `VARCHAR(100)` | NOT NULL | 약관 제목 |
+| `policy.content` | `TEXT` | NOT NULL | 약관 전문. 버전마다 새 행으로 추가하고 고치지 않음 |
+| `policy.is_required` | `BOOLEAN` | NOT NULL | 가입에 필요한 필수 동의 여부 |
+| `policy.effective_at` | `TIMESTAMPTZ` | NOT NULL | 시행 시각 |
+| `member_consent.id` | `BIGINT` | PK | 동의 기록 ID |
+| `member_consent.member_id` | `BIGINT` | NOT NULL, FK `member.id` | 동의한 회원 |
+| `member_consent.policy_id` | `BIGINT` | NOT NULL, FK `policy.id` | 동의한 약관 버전 |
+| `member_consent.channel` | `consent_channel` | NULL | 마케팅 수신 채널. `PUSH`. NULL이면 마케팅이 아닌 약관 |
+| `member_consent.agreed` | `BOOLEAN` | NOT NULL | `true`이면 동의 또는 확인, `false`이면 거부 또는 철회 |
+| `member_consent.source` | `consent_source` | NOT NULL | 동의 경로. 가입은 `SIGNUP`, 설정에서 바꾸면 `SETTINGS` |
+| `member_consent.platform` | `platform_type` | NOT NULL | 동의한 기기의 운영체제 |
+| `member_consent.app_version` | `VARCHAR(20)` | NULL | 동의한 시점의 앱 버전. NULL이면 기록하지 않음 |
+| `member_consent.created_at` | `TIMESTAMPTZ` | NOT NULL | 동의, 확인 또는 철회한 시각 |
+| `member.ocr_agreed_at` | `TIMESTAMPTZ` | NULL | 영수증 인식을 위한 개인정보 국외 이전에 동의한 시각. NULL이면 동의하지 않았거나 철회함 |
+| `member.marketing_push_agreed_at` | `TIMESTAMPTZ` | NULL | 마케팅 알림을 켠 시각. NULL이면 꺼져 있음 |
+
+- 서버는 항목마다 시행 시각이 지금 이전인 `policy` 행 중 가장 늦은 행을 현재 약관으로 쓴다.
+- `AGE`는 만 18세 이상 확인을 약관 동의 기록과 같은 형식으로 남기기 위한 종류다.
+- `OCR`은 영수증 인식을 위한 개인정보 국외 이전 동의에 쓴다. `USAGE_ANALYTICS`는 앱 이용 통계 분석, `ERROR_ANALYTICS`는 앱 오류 분석 동의에 쓴다.
+- 가입 정보 조회([USER-01](../api-spec/user.md#user-01-가입-정보-조회))는 현재 약관 중 `TERMS`, `OCR`, `USAGE_ANALYTICS`, `ERROR_ANALYTICS`만 돌려준다. `PRIVACY`는 동의 항목이 아니고, `AGE`는 `isAgeEligible`로 받고, `MARKETING`은 가입할 때 받지 않는다.
+- 서버는 동의 기록을 고치거나 지우지 않고 바뀔 때마다 행을 추가한다. 항목의 현재 동의 여부는 그 항목의 가장 최근 기록이다.
+- `member.ocr_agreed_at`은 영수증 인식 요청마다 동의를 빠르게 확인하기 위해 `OCR` 기록의 현재 동의 여부와 같게 유지한다.
+- `member_consent`에는 `(member_id, policy_id, created_at DESC, id DESC)` 인덱스를 둔다.
+
+### 처리 흐름
+
+다음은 선택 동의 변경 요청의 호출 순서다.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant App as 앱
+    participant Server as 서버
+    participant DB as DB
+
+    App->>Server: PATCH /api/v1/me/optional-consents
+    Server->>DB: BEGIN
+    Server->>DB: 회원 행 SELECT FOR NO KEY UPDATE
+    Server->>DB: 항목별 현재 동의 여부 조회
+    loop 값이 바뀐 항목
+        Server->>DB: member_consent INSERT
+        opt 국외 이전 동의
+            Server->>DB: member.ocr_agreed_at UPDATE
+        end
+    end
+    Server->>DB: COMMIT
+    Server-->>App: 200 OK
+```
+
+- 가입 완료는 같은 트랜잭션에서 `AGE` 현재 약관에 `agreed = true`인 행을 하나 추가하고, 가입 요청의 약관별 동의 여부로 `source = SIGNUP`인 행을 추가한다.
+- 가입할 때 `OCR`에 동의하면 서버는 같은 트랜잭션에서 `member.ocr_agreed_at`을 채운다.
+- 가입 완료는 `member.marketing_push_agreed_at`을 채우지 않는다.
+- 영수증 인식 요청은 `member.ocr_agreed_at`이 NULL이면 서버가 이미지를 처리하기 전에 거절한다.
+
+### 쿼리
+
+다음 쿼리는 선택 동의 세 항목의 현재 동의 여부를 조회한다.
+`:memberId`는 요청한 회원이고, 조회는 선택 동의 변경 트랜잭션 안에서도 같은 쿼리를 쓴다.
+
+```sql
+SELECT DISTINCT ON (p.type) p.type, c.agreed
+FROM member_consent c
+JOIN policy p ON p.id = c.policy_id
+WHERE c.member_id = :memberId
+  AND p.type IN ('OCR', 'USAGE_ANALYTICS', 'ERROR_ANALYTICS')
+ORDER BY p.type, c.created_at DESC, c.id DESC;
+```
+
+다음 쿼리는 값이 바뀐 항목의 동의 기록을 추가한다.
+`:type`은 바뀐 항목의 약관 종류이고, 현재 약관 행을 시행 시각으로 고른다.
+
+```sql
+INSERT INTO member_consent (member_id, policy_id, channel, agreed, source, platform, app_version, created_at)
+SELECT :memberId, p.id, NULL, :agreed, 'SETTINGS', :platform, :appVersion, :now
+FROM policy p
+WHERE p.type = :type AND p.effective_at <= :now
+ORDER BY p.effective_at DESC, p.id DESC
+LIMIT 1;
+```
+
+다음 쿼리는 국외 이전 동의가 바뀔 때 `member.ocr_agreed_at`을 같은 값으로 맞춘다.
+동의하면 `:agreedAt`은 `:now`이고, 철회하면 NULL이다.
+
+```sql
+UPDATE member SET ocr_agreed_at = :agreedAt WHERE id = :memberId;
+```
+
+### 트랜잭션과 동시성
+
+- 서버는 선택 동의 변경을 한 트랜잭션에서 처리하고, 커밋한 뒤에 성공 응답을 보낸다.
+- 서버는 회원 행을 `FOR NO KEY UPDATE`로 먼저 잠근다. 같은 회원의 동시 변경이 같은 현재 값을 읽고 기록을 중복해서 추가하는 것을 막고, 탈퇴와 겹치면 탈퇴 트랜잭션과 순서를 정하기 위해서다.
+- 회원이 탈퇴했으면 서버는 `401`로 거절하고 동의 기록을 추가하지 않는다.
+- 값이 바뀐 항목이 없으면 서버는 동의 기록과 `member.ocr_agreed_at`을 바꾸지 않는다.
+
+### 실패 처리
+
+- 동의 기록 추가나 `member.ocr_agreed_at` 갱신이 실패하면 서버는 변경을 모두 롤백하고 `500`으로 응답한다.
+- 현재 약관 행이 없는 항목의 값을 바꾸려 하면 서버는 변경을 모두 롤백하고 `500`으로 응답한다.
+
+### 검증
+
+- 가입 요청이 필수 약관에 동의하고 `isAgeEligible`이 `true`이면 서버는 `AGE` 동의 기록을 `source = SIGNUP`으로 남긴다.
+- `PRIVACY`에 동의하지 않아도 서버는 가입을 완료한다.
+- 가입 요청이 `OCR`에 동의하면 서버는 `member.ocr_agreed_at`을 채운다.
+- 가입 요청에 `OCR` 동의가 없으면 서버는 `member.ocr_agreed_at`을 NULL로 둔다.
+- 가입을 완료해도 서버는 `member.marketing_push_agreed_at`을 채우지 않는다.
+- 동의 기록이 없는 회원이 선택 동의를 조회하면 서버는 세 항목을 모두 `false`로 반환한다.
+- 회원이 `isUsageAnalyticsAgreed`만 `true`로 보내면 서버는 나머지 두 항목의 동의 기록을 추가하지 않는다.
+- 현재 값과 같은 값을 보내면 서버는 동의 기록을 추가하지 않는다.
+- 회원이 국외 이전 동의를 철회하면 서버는 `agreed = false`인 기록을 추가하고 `member.ocr_agreed_at`을 NULL로 바꾼다.
+- 국외 이전 동의를 철회한 회원이 영수증 인식을 요청하면 서버는 `403 EXPENSE_RECEIPT_CONSENT_REQUIRED`로 거절하고 이미지를 외부 인식 서비스로 보내지 않는다.
+- 같은 회원이 동시에 같은 항목을 바꾸어도 서버는 동의 기록을 중복해서 추가하지 않는다.
 
 ## 프로필 이미지
 
