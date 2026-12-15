@@ -298,6 +298,7 @@ UPDATE member SET ocr_agreed_at = :agreedAt WHERE id = :memberId;
 
 서버는 회원이 업로드한 프로필 이미지를 Object Storage의 비공개 버킷에 저장한다.
 프로필을 조회하거나 이미지를 변경할 때마다 이미지 URL을 새로 만든다.
+여행 상세에서 참여자의 이미지 URL을 만드는 처리는 [여행 설계서](trip.md#여행과-참여자)를 따른다.
 앱은 Object Storage에 직접 업로드하지 않고 이미지를 서버로 보낸다.
 허용 형식, 용량과 오류 응답은 [프로필 이미지 변경 API](../api-spec/user.md#user-05-프로필-이미지-변경)를, 업무 규칙은 [유저 정책서](../policy/user.md#프로필-이미지)를 따른다.
 

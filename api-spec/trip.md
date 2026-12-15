@@ -326,6 +326,7 @@ HTTP `200 OK`를 반환한다.
         "tripMemberId": "participant-example-a",
         "memberId": "member-example-a",
         "tripNickname": "민지",
+        "profileImageUrl": "https://storage.example.com/profile-images/example-a.jpg?X-Amz-Signature=example-a",
         "role": "ADMIN",
         "participantStatus": "MEMBER",
         "shareAmountKrw": "0.00"
@@ -334,6 +335,7 @@ HTTP `200 OK`를 반환한다.
         "tripMemberId": "participant-example-b",
         "memberId": "member-example-b",
         "tripNickname": "지훈",
+        "profileImageUrl": "https://storage.example.com/profile-images/example-b.jpg?X-Amz-Signature=example-b",
         "role": "MEMBER",
         "participantStatus": "MEMBER",
         "shareAmountKrw": "0.00"
@@ -342,6 +344,7 @@ HTTP `200 OK`를 반환한다.
         "tripMemberId": "participant-example-c",
         "memberId": null,
         "tripNickname": "서연",
+        "profileImageUrl": null,
         "role": "MEMBER",
         "participantStatus": "GUEST",
         "shareAmountKrw": "0.00"
@@ -350,6 +353,7 @@ HTTP `200 OK`를 반환한다.
         "tripMemberId": "participant-example-d",
         "memberId": "member-example-d",
         "tripNickname": "하준",
+        "profileImageUrl": null,
         "role": "MEMBER",
         "participantStatus": "LEFT",
         "shareAmountKrw": "0.00"
@@ -358,6 +362,7 @@ HTTP `200 OK`를 반환한다.
         "tripMemberId": "participant-example-e",
         "memberId": null,
         "tripNickname": "탈퇴한 사용자 1",
+        "profileImageUrl": null,
         "role": "MEMBER",
         "participantStatus": "WITHDRAWN",
         "shareAmountKrw": "0.00"
@@ -366,6 +371,7 @@ HTTP `200 OK`를 반환한다.
         "tripMemberId": "participant-example-f",
         "memberId": null,
         "tripNickname": "탈퇴한 사용자 2",
+        "profileImageUrl": null,
         "role": "MEMBER",
         "participantStatus": "WITHDRAWN",
         "shareAmountKrw": "0.00"
@@ -403,6 +409,15 @@ HTTP `200 OK`를 반환한다.
 
 참여자 목록만 조회하는 API는 따로 두지 않는다.
 서버는 참여자 상태를 각 참여자의 `participantStatus`로 전달하며, `MEMBER`(로그인 참여자), `GUEST`(비로그인 참여자), `LEFT`(나간 회원), `WITHDRAWN`(탈퇴 회원) 네 값으로 구분한다.
+
+관리자를 포함해 참여 중인 로그인 참여자(`MEMBER`)가 프로필 이미지를 등록했으면 서버는 `profileImageUrl`에 만든 시점부터 1시간 동안 유효한 이미지 URL을 담는다.
+프로필 이미지를 등록하지 않은 회원, 비로그인 참여자, 나간 회원과 탈퇴 회원의 `profileImageUrl`은 null이다.
+나간 회원은 프로필 이미지를 등록했어도 `profileImageUrl`이 null이다.
+프로필 이미지를 보여 주는 범위는 [프로필 이미지](../policy/user.md#프로필-이미지) 정책을 따른다.
+
+이미지 저장소를 쓸 수 없는 환경이거나 참여자의 URL 서명에 실패하면 서버는 URL을 만들지 못한 참여자의 `profileImageUrl`만 null로 보낸다.
+이미지 URL을 만들지 못해도 서버는 `200 OK`로 여행 상세를 반환한다.
+이미지 URL이 만료되면 앱은 여행 상세를 다시 조회해 새 URL을 받는다.
 
 ### TRIP-04 여행 정보 수정
 
@@ -967,6 +982,7 @@ HTTP `200 OK`를 반환한다.
     "tripMemberId": "participant-example-a",
     "memberId": "member-example-a",
     "tripNickname": "민지",
+    "profileImageUrl": "https://storage.example.com/profile-images/example-a.jpg?X-Amz-Signature=example-a",
     "role": "ADMIN",
     "participantStatus": "MEMBER",
     "shareAmountKrw": "0.00"
@@ -1371,6 +1387,7 @@ TripSummary의 기본 필드에 `participants`를 추가한 응답 모델이다.
 | `tripMemberId` | String | 아니요 | 항상 | 여행별 참여자 ID. 회원과 비로그인 참여자를 구분하는 ID다. |
 | `memberId` | String | 예 | 항상 | Billit 회원 계정 ID. 비로그인 참여자와 탈퇴 회원이면 null이다. |
 | `tripNickname` | String | 아니요 | 항상 | 참여자의 여행방 닉네임. 탈퇴 회원이면 서버가 만든 '탈퇴한 사용자 N'이다. 이름을 식별자로 사용하지 않는다. |
+| `profileImageUrl` | String | 예 | 항상 | 프로필 이미지를 1시간 동안 열 수 있는 URL. 참여 중인 로그인 참여자(`MEMBER`)가 아니거나, 프로필 이미지를 등록하지 않았거나, 서버가 URL을 만들지 못하면 null이다. |
 | `role` | String | 아니요 | 항상 | `ADMIN`은 이 여행의 관리자, `MEMBER`는 관리자가 아닌 참여자다. |
 | `participantStatus` | String | 아니요 | 항상 | 참여자 상태. `MEMBER`는 로그인 참여자, `GUEST`는 비로그인 참여자, `LEFT`는 나간 회원, `WITHDRAWN`은 탈퇴 회원이다. |
 | `shareAmountKrw` | String | 아니요 | 항상 | 참여자별 부담액. 각 지출에 등록한 환율로 원화로 환산해 합산하며, 지출 날짜 필터와 관계없이 여행 전체 기간을 기준으로 한다. 소수점 이하 2자리 문자열로 전달한다. |
