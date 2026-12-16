@@ -311,7 +311,6 @@ HTTP `200 OK`를 반환한다.
 | 400 | `COMMON_INVALID_REQUEST` | 필수값이 없거나 형식 또는 값의 범위가 올바르지 않음. `KRW`와 미래 날짜 요청 포함 |
 | 401 | `COMMON_UNAUTHORIZED` | Access Token이 없거나 만료되었거나 올바르지 않음 |
 | 404 | `EXCHANGE_RATE_NOT_PUBLISHED` | 결제일과 그 이전 7일 안에 고시된 환율이 없음 |
-| 503 | `EXCHANGE_RATE_PROVIDER_UNAVAILABLE` | 외부 환율을 일시적으로 조회할 수 없음 |
 
 #### 처리 규칙
 
@@ -324,10 +323,8 @@ HTTP `200 OK`를 반환한다.
 
 요청 날짜와 그 이전 7일 안에 고시된 환율이 없으면 서버는 `404 EXCHANGE_RATE_NOT_PUBLISHED`를 반환한다.
 서버는 빈 성공 응답이나 임의 환율을 반환하지 않는다.
-서버는 외부 서비스의 장애나 타임아웃을 그 날짜의 고시값이 없는 상태로 취급하지 않는다.
-외부 조회에 실패하면 서버는 `503 EXCHANGE_RATE_PROVIDER_UNAVAILABLE`을 반환한다.
-`404`나 `503`을 받으면 앱은 사용자가 환율을 직접 입력하게 한다.
-저장 구조와 외부 조회 순서는 [환율 설계서](../design/exchange-rate.md#결제일-기준-환율-조회)를 따른다.
+`404`를 받으면 앱은 사용자가 환율을 직접 입력하게 한다.
+저장 구조와 조회 방식은 [환율 설계서](../design/exchange-rate.md#결제일-기준-환율-조회)를 따른다.
 
 ## 공통 모델
 
@@ -374,4 +371,3 @@ HTTP `200 OK`를 반환한다.
 | 401 | `COMMON_UNAUTHORIZED` | Access Token이 없거나 만료되었거나 올바르지 않음 |
 | 404 | `EXCHANGE_RATE_NOT_PUBLISHED` | 결제일과 그 이전 7일 안에 고시된 환율이 없음 |
 | 409 | `EXCHANGE_RATE_DUPLICATED` | 같은 여행에 본인이 통화, 환전 날짜, 환전 수단과 환율이 모두 같은 기록을 이미 등록함 |
-| 503 | `EXCHANGE_RATE_PROVIDER_UNAVAILABLE` | 외부 환율을 일시적으로 조회할 수 없음 |
