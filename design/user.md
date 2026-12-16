@@ -88,7 +88,7 @@ sequenceDiagram
 | `settlement_expense`, `settlement_expense_share` | `COMPLETED`, `CANCELED` 정산에서 탈퇴 회원이 결제한 포함 지출 | 탈퇴 즉시 | 포함 지출 행과 그 부담액 행을 삭제함 |
 | `settlement_expense_share` | `COMPLETED`, `CANCELED` 정산에서 다른 참여자가 결제한 포함 지출의 탈퇴 회원 부담액 | 탈퇴 즉시 | 행을 삭제함 |
 | `transfer` | `COMPLETED`, `CANCELED` 정산에서 탈퇴 회원이 송금인이나 수령인인 송금 관계 | 탈퇴 즉시 | 행을 삭제함 |
-| `transfer` | `IN_PROGRESS` 정산에서 탈퇴 회원과 이미 탈퇴한 상대 사이의 송금 관계 | 탈퇴 즉시 | 행을 삭제함 |
+| `transfer` | `IN_PROGRESS` 정산에서 탈퇴 회원과 이미 탈퇴한 상대 사이의 송금 관계, 관리자 탈퇴로 함께 탈퇴한 비로그인 참여자가 한쪽이나 양쪽인 관계 중 상대도 탈퇴한 관계 | 탈퇴 즉시 | 행을 삭제함. 비로그인 참여자를 탈퇴로 바꾼 뒤에 지움 |
 | `withdrawal_reason` | 회원이 고른 사유 | 탈퇴 즉시 | 사유마다 행을 저장함 |
 | `apple_refresh_token` | Apple 로그인 회원의 토큰 | 탈퇴를 커밋한 뒤 | Apple이 해지를 성공으로 응답하면 행을 삭제함 |
 | `settlement_expense`, `settlement_expense_share`, `transfer` | `IN_PROGRESS` 정산의 탈퇴 회원 기록 | 정산이 완료될 때 즉시, 또는 탈퇴일로부터 90일이 지난 뒤의 배치 | 탈퇴 즉시 삭제하는 행과 같은 범위를 삭제함 |
