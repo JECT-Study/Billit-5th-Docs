@@ -34,6 +34,7 @@
 | `expense.deleted_at` | `TIMESTAMPTZ` | NULL | 삭제 시각. NULL이면 삭제하지 않은 지출 |
 | `expense_item.expense_id` | `BIGINT` | NOT NULL, FK `expense.id` | 품목이 속한 지출 |
 | `expense_item.name` | `VARCHAR(50)` | NULL | 품목명. NULL이면 입력하지 않음 |
+| `expense_item.original_name` | `VARCHAR(100)` | NULL | 영수증의 품목 원문 이름. NULL이면 입력하지 않음 |
 | `expense_item.amount` | `BIGINT` | NOT NULL | 할인 전 품목 금액 |
 | `expense_item.discount_amount` | `BIGINT` | NOT NULL | 상품 할인액 |
 | `expense_item.sort_order` | `INTEGER` | NOT NULL | 화면 표시 순서 |
@@ -653,7 +654,7 @@ sequenceDiagram
 
 - 서버는 지출 임시저장본의 품목과 부담자를 별도 테이블로 나누지 않고 `JSONB` 배열로 저장한다. 서버는 지출 임시저장본을 앱이 다시 채울 입력값으로만 쓰고 품목이나 부담자를 조건으로 조회하거나 합산하지 않기 때문이다.
 - `trip_member_ids`는 여행 참여자 ID의 정수 배열이며 배열 순서는 요청에서 받은 순서다.
-- `items`의 원소는 `name`, `amount`, `discount_amount`, `trip_member_ids` 키를 가진 객체이며 배열 순서는 요청에서 받은 품목 순서다.
+- `items`의 원소는 `name`, `original_name`, `amount`, `discount_amount`, `trip_member_ids` 키를 가진 객체이며 배열 순서는 요청에서 받은 품목 순서다. `original_name` 키가 없는 이전 임시저장본은 원문 이름이 없는 것으로 읽는다.
 - 서버는 `items`의 금액을 소수점 이하 2자리 문자열로, 품목의 `trip_member_ids`를 정수 배열로, 입력하지 않은 값을 JSON `null`로 저장한다.
 - 서버는 금액 컬럼에 회원이 입력한 값을 바꾸지 않고 저장한다. 결제 통화가 없을 수 있어 지출처럼 최소 단위의 정수로 바꾸지 않는다.
 - `exchange_rate`의 타입은 `expense.exchange_rate`와 같다.
