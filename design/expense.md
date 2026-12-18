@@ -601,7 +601,8 @@ sequenceDiagram
 - 인식이 끝나면 서버는 원본 이미지를 버린다.
 - 서버는 웹 서버 접근 로그와 애플리케이션 로그에 요청 본문을 남기지 않는다.
 - 인식에 실패하면 서버는 로그에 실패 사유와 HTTP 상태만 남기고, 인식 원문과 Gemini 오류 본문은 남기지 않는다.
-- 서버는 Gemini API 호출을 재시도하지 않는다.
+- 서버는 Gemini 모델을 인식 품질이 높은 순서로 호출하고, 앞 모델의 호출이 실패하면 다음 모델로 한 번씩 호출한다. 한 모델이 과부하로 실패해도 인식을 마치기 위해서다. 근거: [서버 PR #254](https://github.com/JECT-Study/Billit-5th-Server/pull/254)
+- 서버는 같은 모델의 호출을 재시도하지 않는다.
 - 서버는 동시에 처리하는 영수증 인식 요청의 수를 제한한다.
 
 수탁자와 국외 이전은 [개인정보 정책서](../policy/privacy.md#처리-위탁과-국외-이전)를, 서버 설정과 동시에 처리할 요청의 최대 수는 [운영 환경과 개인정보 보호](operations-privacy.md#영수증-인식-경로의-서버-설정)를 따른다.
@@ -610,8 +611,9 @@ sequenceDiagram
 
 - 이미지의 Content-Type과 파일 앞부분의 형식 표시가 JPEG, PNG, HEIC, WebP 중 같은 형식을 가리키지 않으면 서버는 Gemini API를 호출하지 않고 `415 EXPENSE_RECEIPT_UNSUPPORTED`로 거절한다.
 - Gemini API가 영수증이 아니라고 응답하면 서버는 `400 EXPENSE_NOT_RECEIPT`로 응답한다.
-- Gemini API에 2초 안에 연결하지 못하거나 20초 안에 응답을 받지 못하면 서버는 `503 EXPENSE_RECOGNITION_UNAVAILABLE`로 응답한다.
-- Gemini API가 오류를 응답하거나 해석할 수 없는 응답을 보내면 서버는 `503 EXPENSE_RECOGNITION_UNAVAILABLE`로 응답한다.
+- 한 모델에 2초 안에 연결하지 못하거나 15초 안에 응답을 받지 못하거나, 오류나 JSON이 아닌 응답을 받으면 서버는 다음 모델을 호출한다.
+- 마지막 모델까지 실패하면 서버는 `503 EXPENSE_RECOGNITION_UNAVAILABLE`로 응답한다.
+- 모든 모델이 실패해도 서버는 Nginx 응답 대기 60초 안에 응답한다.
 - API 키가 없거나 인식 엔진을 끄면 서버는 Gemini API를 호출하지 않고 `503 EXPENSE_RECOGNITION_UNAVAILABLE`로 응답한다.
 - 외부 장애나 시간 초과가 생기면 서버는 빈 인식 결과로 대신 응답하지 않는다.
 
@@ -620,7 +622,8 @@ sequenceDiagram
 - 실제 영수증 이미지를 업로드하면 서버는 요청을 처리하는 동안 Tomcat 임시 디렉터리에 파일을 만들지 않는다.
 - 서버는 영수증 인식 응답에 카드번호, 카드 승인번호, 영수증 번호, 카드사, 가맹점 사업자번호, 주소와 전화번호를 담지 않는다.
 - 영수증이 아닌 이미지를 보내면 서버는 `400 EXPENSE_NOT_RECEIPT`로 응답한다.
-- Gemini API가 20초 안에 응답하지 않으면 서버는 `503 EXPENSE_RECOGNITION_UNAVAILABLE`로 응답한다.
+- 앞 모델이 실패하고 다음 모델이 성공하면 서버는 다음 모델의 인식 결과로 응답한다.
+- 모든 모델이 15초 안에 응답하지 않으면 서버는 `503 EXPENSE_RECOGNITION_UNAVAILABLE`로 응답한다.
 
 ## 지출 임시저장본
 
