@@ -57,6 +57,7 @@ sequenceDiagram
 - 회원이 탈퇴하면 서버는 탈퇴 트랜잭션에서 그 회원의 `push_device` 행을 `auth_session` 행보다 먼저 삭제한다.
 - 리프레시 토큰 재사용으로 세션을 종료하면 서버는 `push_device` 행을 삭제하지 않는다. 발송할 때 종료된 세션의 토큰을 제외한다([쿼리](#쿼리-2)).
 - Expo가 토큰을 쓸 수 없다고 응답하면 서버는 그 토큰의 `push_device` 행을 삭제한다([발송 실패 처리](#실패-처리-2)).
+- 알림 설정이 모두 꺼지면 서버는 설정을 바꾸는 트랜잭션에서 그 회원의 `push_device` 행을 모두 삭제한다([알림 설정](#알림-설정)).
 
 ### 쿼리
 
@@ -175,6 +176,7 @@ sequenceDiagram
 
 - 마케팅 알림을 끄는 요청은 `marketing_push_agreed_at`을 NULL로 바꾸고 `agreed = false`인 `member_consent` 행을 추가하며, 알림 이벤트를 발행하지 않는다.
 - 같은 요청에 다른 설정이 있으면 서버는 같은 트랜잭션에서 `notification_setting`도 함께 바꾼다.
+- 요청이 설정을 하나 이상 포함하고 변경 뒤 네 설정이 모두 꺼졌으면 서버는 같은 트랜잭션에서 그 회원의 `push_device` 행을 모두 삭제한다.
 - 알림 작업은 [알림 발송과 알림함](#알림-발송과-알림함)과 같은 순서로 알림을 저장하고 푸시를 보내며, 받는 회원은 요청한 회원 본인이다.
 
 ### 쿼리
@@ -192,6 +194,27 @@ ON CONFLICT (member_id) DO UPDATE SET
     is_received_push_enabled = COALESCE(:received, notification_setting.is_received_push_enabled),
     is_expense_push_enabled = COALESCE(:expense, notification_setting.is_expense_push_enabled),
     updated_at = :now;
+```
+
+다음 쿼리는 변경 뒤 네 설정이 모두 꺼졌을 때만 회원이 로그인한 모든 기기의 토큰을 삭제한다.
+설정을 저장한 뒤 회원 행을 잠근 같은 트랜잭션에서 실행하며, `notification_setting` 행이 없으면 세 설정이 켜진 것이므로 삭제하지 않는다.
+
+```sql
+DELETE FROM push_device d
+WHERE d.member_id = :memberId
+  AND EXISTS (
+      SELECT 1
+      FROM notification_setting s
+      WHERE s.member_id = :memberId
+        AND NOT s.is_settlement_push_enabled
+        AND NOT s.is_received_push_enabled
+        AND NOT s.is_expense_push_enabled
+  )
+  AND EXISTS (
+      SELECT 1
+      FROM member m
+      WHERE m.id = :memberId AND m.marketing_push_agreed_at IS NULL
+  );
 ```
 
 다음 쿼리는 마케팅 알림을 켜고, 이미 켜져 있으면 바꾸지 않는다.
@@ -218,11 +241,15 @@ WHERE id = :memberId AND status = 'ACTIVE' AND marketing_push_agreed_at IS NOT N
 - 서버는 회원 행을 `FOR NO KEY UPDATE`로 먼저 잠근다. 같은 회원의 동시 변경이 같은 동의 기록을 중복해서 추가하는 것을 막고, 탈퇴와 겹치면 탈퇴 트랜잭션과 순서를 정하기 위해서다.
 - 회원이 탈퇴했으면 서버는 `401`로 거절하고 설정과 동의 기록을 바꾸지 않는다.
 - 조건부 갱신이 0건이면 서버는 동의 기록을 추가하지 않고 알림 이벤트도 발행하지 않는다.
+- 서버는 `push_device` 행을 회원 행을 잠근 뒤에 삭제한다. 토큰 등록도 회원 행을 `FOR SHARE`로 먼저 잠그므로 두 요청은 차례로 처리된다.
+- 모든 설정이 꺼진 뒤 커밋된 토큰 등록은 저장한다. 발송할 때 서버가 설정이 꺼진 회원을 제외하므로 이 토큰으로는 푸시가 가지 않는다.
+- 로그아웃은 세션 행을 먼저 잠그고 그 세션의 `push_device` 행을 삭제하며 설정 변경은 세션 행을 잠그지 않으므로, 두 요청이 서로 반대 순서로 기다리는 교착이 생기지 않는다.
 
 ### 실패 처리
 
 - 마케팅 알림 설정 변경이나 동의 기록 추가가 실패하면 서버는 변경을 모두 롤백하고 `500`으로 응답한다.
 - 현재 `MARKETING` 약관 행이 없으면 서버는 변경을 모두 롤백하고 `500`으로 응답한다.
+- `push_device` 행 삭제가 실패하면 서버는 설정 변경도 모두 롤백하고 `500`으로 응답한다.
 
 ### 검증
 
@@ -236,6 +263,15 @@ WHERE id = :memberId AND status = 'ACTIVE' AND marketing_push_agreed_at IS NOT N
 - 회원이 `isExpensePushEnabled`만 `false`로 보내면 서버는 나머지 두 설정을 바꾸지 않는다.
 - 모든 필드를 생략하면 서버는 설정을 바꾸지 않는다.
 - 필드에 null을 보내면 서버는 `400`으로 거절한다.
+- 회원이 네 설정을 모두 끄면 서버는 그 회원의 모든 세션의 `push_device` 행을 삭제한다.
+- 네 설정 중 하나라도 켜져 있으면 서버는 그 회원의 `push_device` 행을 유지한다.
+- 마케팅 알림만 켜진 회원이 나머지 세 설정을 끄면 서버는 `push_device` 행을 유지한다.
+- 세 설정이 꺼진 회원이 마케팅 알림을 끄면 서버는 `push_device` 행을 삭제한다.
+- 설정을 바꾼 적이 없는 회원이 `isExpensePushEnabled`만 `false`로 보내면 서버는 `push_device` 행을 유지한다.
+- 모든 필드를 생략하면 서버는 `push_device` 행을 삭제하지 않는다.
+- 네 설정을 끈 뒤 하나를 다시 켜도 서버는 삭제한 `push_device` 행을 복원하지 않는다.
+- 설정 변경과 토큰 등록이 동시에 요청되어도 두 요청 모두 성공한다.
+- `push_device` 행 삭제가 실패하면 서버는 `notification_setting`과 `member.marketing_push_agreed_at`의 변경을 롤백한다.
 
 ## 알림 발송과 알림함
 
