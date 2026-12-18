@@ -97,10 +97,11 @@ sequenceDiagram
 | `expense`, `expense_share_amount` | 탈퇴 회원이 결제한 지출 | 탈퇴일로부터 90일이 지난 뒤의 배치 | 지출 행과 남은 하위 행을 삭제함 |
 | `expense`, `expense_share_amount`, `expense_item`, `expense_item_member`, `manual_exchange_rate` | 탈퇴 회원이 관리자인 여행에서 정산 스냅샷이 참조하지 않는 행 | 관리자의 탈퇴일로부터 90일이 지난 뒤의 배치 | 행을 삭제함 |
 | `member_consent` | 탈퇴 회원의 약관 동의 기록 | 탈퇴일로부터 1년이 지난 뒤의 배치 | 행을 삭제함 |
+| `withdrawal_reason` | 탈퇴 회원이 고른 사유 | 탈퇴일로부터 90일이 지난 뒤의 배치 | 행을 삭제함 |
 | `login_history` | 회원의 로그인 기록 | 기록일로부터 3개월이 지난 뒤의 배치 | 행을 삭제함 |
 
 - 관련 정산 행은 탈퇴 회원이 포함 지출의 결제자나 부담자이거나 송금 관계의 송금인이나 수령인인 발행 정산과, 탈퇴 회원이 관리자인 여행의 `DRAFT`다.
-- 서버는 `withdrawal_reason` 행을 삭제하지 않는다. 근거: [Issue #193 논의 결과](https://github.com/JECT-Study/Billit-5th-Docs/issues/193)
+- 서버 배치는 `withdrawn_on`이 한국 시간 오늘의 90일 전 날짜보다 이른 `withdrawal_reason` 행을 삭제한다. 사유 행에는 탈퇴 시각이 없으므로 날짜로 판단한다.
 - 서버는 탈퇴 회원의 `trip_nickname`을 다른 문구로 바꾸지 않고 NULL로 비운다. `탈퇴한 사용자 N`은 조회할 때 같은 여행 탈퇴 회원의 탈퇴 시각 순서로 정하므로 저장하지 않는다. 탈퇴 시각은 회원이면 `member.withdrawn_at`, 관리자 탈퇴로 탈퇴한 비로그인 참여자면 `trip_member.updated_at`이고, 시각이 같으면 여행 참여자 ID 순이다. 이후 다른 회원이 탈퇴해도 기존 번호는 바뀌지 않는다.
 - 관리자 탈퇴로 탈퇴한 비로그인 참여자의 정산 기록과 그 참여자가 결제한 지출도 위 표의 탈퇴 회원 행과 같은 시점과 범위로 삭제한다. 완료, 취소된 정산의 기록은 관리자 탈퇴 때 삭제하고, 90일 배치의 탈퇴일은 `trip_member.updated_at`이다. 근거: [Issue #240 논의 결과](https://github.com/JECT-Study/Billit-5th-Docs/issues/240)
 - 공동 기록에서 탈퇴 회원은 참여자 상태 `WITHDRAWN`으로 구분한다. 표시 문구는 [공동 기록과 미완료 정산](../policy/user.md#공동-기록과-미완료-정산)을 따른다.
@@ -163,6 +164,8 @@ sequenceDiagram
 - 회원이 탈퇴하면 서버는 그 회원이 등록한 개인 환율 기록을 삭제한다.
 - 개인 환율 기록을 삭제해도 서버는 지출의 `exchange_rate`를 바꾸지 않는다.
 - 회원이 사유 3개를 고르고 탈퇴하면 서버는 같은 `withdrawal_id`를 가진 `withdrawal_reason` 행 3개를 저장한다.
+- `withdrawn_on`이 한국 시간 오늘의 90일 전 날짜보다 이른 사유 행이 있으면 배치는 그 행을 삭제한다.
+- `withdrawn_on`이 한국 시간 오늘의 90일 전 날짜와 같거나 늦은 사유 행은 배치가 유지한다.
 - 관리자의 정산 확정과 탈퇴가 동시에 요청되면 서버는 삭제된 여행에 탈퇴 처리가 끝난 뒤 진행 중인 정산을 새로 만들지 않는다.
 - Apple이 해지를 거절해도 서버는 탈퇴를 완료한다.
 - Apple이 해지를 거절하면 서버는 Apple Refresh Token을 남긴다.
