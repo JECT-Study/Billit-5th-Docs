@@ -103,23 +103,25 @@ WHERE id IN (
 ```
 
 이 쿼리는 만료된 수정 잠금의 값을 정산 점유와 함께 비운다.
-서버는 갱신한 행 수가 선택한 지출 수보다 적으면 아래 쿼리로 수정 중인 지출을 조회한 뒤 트랜잭션을 롤백한다.
+서버는 갱신한 행 수가 선택한 지출 수보다 적으면 아래 쿼리로 점유하지 못한 이유를 조회한 뒤 트랜잭션을 롤백한다.
 하위 쿼리는 지출 ID 오름차순으로 행 잠금을 얻어, 겹치는 지출을 점유하는 두 요청이 교착 상태에 빠지지 않게 한다. 근거: [Issue #97 논의 결과](https://github.com/JECT-Study/Billit-5th-Docs/issues/97)
 행 잠금을 기다린 뒤에는 PostgreSQL이 갱신된 행으로 바깥 조건을 다시 판단한다.
 
 서버는 점유 UPDATE와 같은 트랜잭션에서 아래 쿼리를 실행한다.
-다음 쿼리는 선택한 지출 중 유효한 수정 잠금이 있는 지출의 ID를 조회한다.
-점유에 성공한 지출은 `settlement_id`가 채워져 있으므로 이 쿼리에 나오지 않는다.
+다음 쿼리는 선택한 지출의 삭제 여부, 점유한 정산과 수정 잠금 만료 시각을 조회한다.
+서버는 이 정산이 점유하지 못한 지출을 아래 순서로 분류해 `errors`의 이유로 쓴다.
+이 정산이 점유한 지출은 이유가 없다.
+
+1. 조회 결과에 없거나 `deleted_at`이 채워져 있으면 없거나 삭제됨
+2. `settlement_id`가 다른 정산이면 다른 정산에 포함
+3. `edit_lock_expires_at`이 `:now`보다 뒤이면 수정 중
 
 ```sql
--- 수정 중인 지출 조회
-SELECT id
+-- 선택한 지출의 상태 조회
+SELECT id, deleted_at, settlement_id, edit_lock_expires_at
 FROM expense
 WHERE id IN (:expense_ids)
   AND trip_id = :trip_id
-  AND deleted_at IS NULL
-  AND settlement_id IS NULL
-  AND edit_lock_expires_at > :now
 ORDER BY id;
 ```
 
