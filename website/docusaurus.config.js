@@ -34,7 +34,7 @@ module.exports = {
         docs: {
           path: '..',
           routeBasePath: '/',
-          include: ['README.md', '{policy,api-spec,design,glossary,legal}/**/*.md'],
+          include: ['README.md', '{policy,api-spec,glossary,legal}/**/*.md'],
           sidebarPath: './sidebars.js',
           // 폴더의 README는 카테고리 페이지로 쓰므로 하위 항목에서 뺀다.
           sidebarItemsGenerator: async ({ defaultSidebarItemsGenerator, ...args }) =>

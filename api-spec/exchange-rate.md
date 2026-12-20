@@ -324,7 +324,7 @@ HTTP `200 OK`를 반환한다.
 요청 날짜와 그 이전 7일 안에 고시된 환율이 없으면 서버는 `404 EXCHANGE_RATE_NOT_PUBLISHED`를 반환한다.
 서버는 빈 성공 응답이나 임의 환율을 반환하지 않는다.
 `404`를 받으면 앱은 사용자가 환율을 직접 입력하게 한다.
-저장 구조와 조회 방식은 [환율 설계서](../design/exchange-rate.md#결제일-기준-환율-조회)를 따른다.
+저장 구조와 조회 방식은 [환율 설계서](https://github.com/JECT-Study/Billit-5th-Server/blob/develop/docs/design/exchange-rate.md#결제일-기준-환율-조회)를 따른다.
 
 ## 공통 모델
 

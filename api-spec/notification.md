@@ -27,7 +27,7 @@
 이 문서는 알림 설정, 푸시 토큰 등록, 알림함 조회와 읽음 API를 다룬다.
 알림을 보내는 때와 받는 회원은 API가 아니라 정산 확정, 정산 취소, 수령 확인과 지출 저장의 결과로 정해지며, 기준은 [알림 정책서](../policy/notification.md)를 따른다.
 마케팅 수신 동의 알림은 회원이 알림 설정에서 마케팅 알림을 켠 결과로 만들어진다.
-저장 구조와 발송 처리는 [알림 설계서](../design/notification.md)를 따른다.
+저장 구조와 발송 처리는 [알림 설계서](https://github.com/JECT-Study/Billit-5th-Server/blob/develop/docs/design/notification.md)를 따른다.
 
 [목록](README.md) | [공통 API 스펙](common.md) | [정책](../policy/notification.md)
 
@@ -170,7 +170,7 @@ HTTP `200 OK`를 반환한다.
 요청이 설정을 하나 이상 포함하고 반영한 뒤 네 설정이 모두 `false`이면 서버는 그 회원이 로그인한 모든 기기의 푸시 토큰을 삭제한다.
 서버는 설정을 다시 켜도 삭제한 토큰을 복원하지 않으므로, 앱이 [푸시 토큰 등록](#noti-03-푸시-토큰-등록)을 다시 요청해야 한다.
 
-마케팅 알림 설정은 광고성 정보 수신 동의이므로 서버는 값이 바뀔 때 동의 기록을 남긴다. 저장 구조는 [알림 설계서](../design/notification.md#알림-설정)를 따른다.
+마케팅 알림 설정은 광고성 정보 수신 동의이므로 서버는 값이 바뀔 때 동의 기록을 남긴다. 저장 구조는 [알림 설계서](https://github.com/JECT-Study/Billit-5th-Server/blob/develop/docs/design/notification.md#알림-설정)를 따른다.
 `isMarketingPushEnabled`가 현재 값과 같으면 서버는 동의 기록을 남기지 않고 알림도 만들지 않는다.
 `isMarketingPushEnabled`를 `true`로 바꾸면 서버는 커밋한 뒤 [마케팅 수신 동의 알림](../policy/notification.md#마케팅-수신-동의-알림)을 알림함에 저장하고 푸시로 보낸다.
 `isMarketingPushEnabled`를 `false`로 바꾸면 서버는 알림을 만들지 않는다.
