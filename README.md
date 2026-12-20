@@ -2,18 +2,18 @@
 
 ## 소개
 
-Billit 서비스의 문서 저장소입니다. 서비스 정책, API 스펙과 구현 설계를 Git으로 관리합니다.
+Billit 서비스의 문서 저장소입니다. 서비스 정책과 구현 설계를 Git으로 관리합니다.
 
 문서 작성과 변경 방법은 [문서 기여 규칙](CONTRIBUTING.md)을 따릅니다.
 
-화면 구성과 사용자 흐름은 Figma를 참조합니다. API Markdown은 검토와 설명을 위한 문서이며, 실행 가능한 API 계약의 원본은 백엔드 OpenAPI에서 관리합니다.
+화면 구성과 사용자 흐름은 Figma를 참조합니다. API 계약은 이 저장소에서 관리하지 않으며, 백엔드 저장소의 OpenAPI 명세가 원본입니다.
 
 ## 문서 목록
 
 | 문서 | 범위 |
 | --- | --- |
 | [정책서](policy/README.md) | 권한, 허용과 제한, 계산 기준과 상태 전환 |
-| [API 스펙](api-spec/README.md) | 요청과 응답, 인증과 오류 계약 |
+| [API 명세](https://github.com/JECT-Study/Billit-5th-Server/blob/develop/src/main/resources/api-docs/openapi.yml) | 요청과 응답, 인증과 오류 계약 |
 | [구현 설계](https://github.com/JECT-Study/Billit-5th-Server/blob/develop/docs/design/README.md) | 데이터 모델, 처리 순서, 계산과 동시성 제어 |
 | [용어집](glossary/glossary.md) | 기준 용어, 사용하지 않는 용어, 유형값과 상태값의 의미 |
 | [법률 문서](legal/README.md) | 이용자에게 공개하는 개인정보 처리방침과 서비스 이용약관의 원문 |
@@ -27,7 +27,6 @@ Billit 서비스의 문서 저장소입니다. 서비스 정책, API 스펙과 �
   - [요구사항 문장 가이드](<guide/요구사항 문장 가이드.md>)
   - [예시 블록 가이드](<guide/예시 블록 가이드.md>)
 - [정책서 문서 가이드](<guide/정책서 문서 가이드.md>)
-- [API 스펙 문서 가이드](<guide/API 스펙 문서 가이드.md>)
 - [용어집 문서 가이드](<guide/용어집 문서 가이드.md>)
 - [Issue와 PR 작성 가이드](<guide/Issue와 PR 작성 가이드.md>)
 

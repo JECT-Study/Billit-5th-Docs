@@ -1,6 +1,6 @@
 # 용어집
 
-이 문서는 Billit의 정책서, API 스펙과 설계서에서 공통으로 쓰는 업무 용어의 의미를 정의한다.
+이 문서는 Billit의 정책서, API 명세와 설계서에서 공통으로 쓰는 업무 용어의 의미를 정의한다.
 권한, 계산과 상태 전환 같은 규칙은 각 용어에 연결한 정책서에서 관리한다.
 
 한 사람이 여러 역할을 겸할 수 있으며, 역할은 계정이 아니라 여행, 지출과 송금 관계마다 판단한다.
@@ -198,4 +198,4 @@
 | 알림 종류 | `type` | 지출 등록 | `EXPENSE_CREATED` | - | 새 지출을 저장한 알림 |
 | 알림 종류 | `type` | 마케팅 수신 동의 | `MARKETING_AGREED` | - | 회원이 마케팅 알림을 켜서 광고성 정보 수신에 동의했음을 알리는 알림 |
 
-알림 종류의 값은 [알림 API 스펙](../api-spec/notification.md#notificationtype)과 같다.
+알림 종류의 값은 [알림 API 명세](https://github.com/JECT-Study/Billit-5th-Server/blob/develop/src/main/resources/api-docs/domains/notification.yml)과 같다.
