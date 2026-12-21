@@ -1,6 +1,6 @@
 # 에이전트 작업 가이드
 
-이 저장소는 Billit의 정책, API 스펙과 용어를 관리한다. 이 지침은 저장소 전체의 문서 작성과 수정에 적용한다. 사용하는 AI 도구나 개인 설정에 관계없이 저장소의 공통 기준을 따른다.
+이 저장소는 Billit의 정책과 용어를 관리한다. 이 지침은 저장소 전체의 문서 작성과 수정에 적용한다. 사용하는 AI 도구나 개인 설정에 관계없이 저장소의 공통 기준을 따른다.
 
 ## 작업 전 확인
 
@@ -15,7 +15,6 @@
 | 작업 | 읽을 문서 |
 | --- | --- |
 | 정책 추가와 수정 | [정책서 문서 가이드](<guide/정책서 문서 가이드.md>) |
-| API 요청, 응답과 오류 계약 작성 | [API 스펙 문서 가이드](<guide/API 스펙 문서 가이드.md>) |
 | 용어 정의와 표현 통일 | [용어집 문서 가이드](<guide/용어집 문서 가이드.md>) |
 | 구현 구조, 데이터 모델과 SQL 설명 | [설계서 작성 가이드](https://github.com/JECT-Study/Billit-5th-Server/blob/develop/docs/contributing/design-documentation.md) |
 | Issue, PR과 코멘트 작성 | [Issue와 PR 작성 가이드](<guide/Issue와 PR 작성 가이드.md>) |
@@ -28,7 +27,7 @@
 - 확정된 정책과 결정, 검토 중인 제안, 현재 구현을 구분한다. 문서에 없는 정책이나 계약을 관례와 추측으로 확정하지 않는다.
 - 근거 자료가 충돌하거나 결정이 필요하면 확인한 사실, 차이와 확인할 질문을 사용자에게 제시한다. 답변과 무관한 작업은 계속하되, 미결 선택을 확정된 기준으로 반영하지 않는다.
 - 자료를 확인하지 못했다면 확인한 것처럼 쓰지 않는다. 미결정 사항은 문서에 쓰지 않고 공통 가이드의 미결정 사항에 따라 논의 Issue로 관리한다.
-- 화면 구성과 사용자 흐름은 Figma를 참조한다. API Markdown은 검토와 설명을 위한 문서이며, 실행 가능한 계약의 원본은 백엔드 OpenAPI다. 구체적인 계약 확인과 동기화는 API 스펙 가이드를 따른다.
+- 화면 구성과 사용자 흐름은 Figma를 참조한다. API 계약은 이 저장소에서 작성하지 않는다. 원본은 [백엔드 OpenAPI 명세](https://github.com/JECT-Study/Billit-5th-Server/blob/develop/src/main/resources/api-docs/openapi.yml)이며, 작성 방법은 [서버 저장소의 API 문서 가이드](https://github.com/JECT-Study/Billit-5th-Server/blob/develop/docs/contributing/api-documentation.md)를 따른다.
 - 외부 논의의 출처 표기는 문서 기여 규칙을 따른다. 회의록이나 대화 전체를 복사하는 대신 문서에 필요한 결정과 근거를 반영한다.
 
 ## 변경 범위

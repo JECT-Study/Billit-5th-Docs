@@ -24,7 +24,7 @@
 서비스는 이메일과 비밀번호를 쓰는 자체 가입과 로그인을 제공하지 않는다.
 
 서버는 소셜 인증 결과로 회원을 식별한다.
-제공자별 인증 정보와 검증 계약은 [인증 API 스펙](../api-spec/authentication.md#auth-01-소셜-로그인)을 따른다.
+제공자별 인증 정보와 검증 계약은 [인증 API 명세](https://github.com/JECT-Study/Billit-5th-Server/blob/develop/src/main/resources/api-docs/domains/auth.yml)을 따른다.
 Apple 연결 해제 조건은 [회원 탈퇴 정책](user.md#계정과-개인정보)을 따른다.
 
 앱은 현재 기기에서 마지막으로 로그인한 소셜 수단을 표시한다.
@@ -110,7 +110,7 @@ Access Token이 만료되었으면 회원은 새 토큰을 발급받지 않고 �
 이미 종료된 세션으로 다시 로그아웃을 요청하면 앱은 그 세션의 로컬 토큰을 정리한다.
 
 서비스는 토큰 갱신과 로그아웃을 현재 기기의 로그인 세션 기준으로 처리한다.
-요청과 응답 규격은 [인증 API 스펙](../api-spec/authentication.md)을 따른다.
+요청과 응답 규격은 [인증 API 명세](https://github.com/JECT-Study/Billit-5th-Server/blob/develop/src/main/resources/api-docs/domains/auth.yml)을 따른다.
 
 #### 적용 예시
 
