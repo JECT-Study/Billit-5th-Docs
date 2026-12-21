@@ -47,7 +47,7 @@
 
 #### 인증
 
-소셜 로그인은 완료했지만 Billit 가입을 완료하지 않은 사용자만 요청할 수 있다. [가입 전용 토큰](../design/authentication.md#가입-전용-토큰)으로 본인을 확인한다. 토큰은 `Authorization: Bearer {registrationToken}`으로 전달한다.
+소셜 로그인은 완료했지만 Billit 가입을 완료하지 않은 사용자만 요청할 수 있다. [가입 전용 토큰](https://github.com/JECT-Study/Billit-5th-Server/blob/develop/docs/design/authentication.md#가입-전용-토큰)으로 본인을 확인한다. 토큰은 `Authorization: Bearer {registrationToken}`으로 전달한다.
 
 #### 설명
 
@@ -122,7 +122,7 @@ HTTP `200 OK`를 반환한다.
 
 #### 인증
 
-최초 요청은 소셜 로그인을 마친 가입 미완료 사용자에게 허용한다. 가입 완료 응답을 받지 못하면 같은 가입 요청의 토큰 수령 재시도를 허용한다. [가입 전용 토큰](../design/authentication.md#가입-전용-토큰)으로 본인을 확인한다. 토큰은 `Authorization: Bearer {registrationToken}`으로 전달한다.
+최초 요청은 소셜 로그인을 마친 가입 미완료 사용자에게 허용한다. 가입 완료 응답을 받지 못하면 같은 가입 요청의 토큰 수령 재시도를 허용한다. [가입 전용 토큰](https://github.com/JECT-Study/Billit-5th-Server/blob/develop/docs/design/authentication.md#가입-전용-토큰)으로 본인을 확인한다. 토큰은 `Authorization: Bearer {registrationToken}`으로 전달한다.
 
 #### 설명
 
@@ -193,12 +193,12 @@ HTTP `200 OK`를 반환한다.
 #### 처리 규칙
 
 서버는 필수 동의와 만 18세 이상 확인을 검증한다.
-서버는 만 18세 이상 확인과 약관별 동의 여부를 가입 완료와 같은 트랜잭션에서 [동의 기록](../design/user.md#가입-동의와-선택-동의)에 저장한다.
+서버는 만 18세 이상 확인과 약관별 동의 여부를 가입 완료와 같은 트랜잭션에서 [동의 기록](https://github.com/JECT-Study/Billit-5th-Server/blob/develop/docs/design/user.md#가입-동의와-선택-동의)에 저장한다.
 가입할 때 마케팅 수신 동의는 받지 않는다. 마케팅 수신 동의는 가입한 뒤 [알림 설정](notification.md#noti-02-알림-설정-수정)에서 켠다.
 가입을 완료하는 회원에게 서버는 임의 닉네임을 부여한다. 조합 방식은 [닉네임](../policy/user.md#닉네임)을 따른다.
 가입 완료 응답을 받지 못하면 앱은 같은 가입 전용 토큰과 같은 가입 내용으로 재시도해 회원용 Access Token과 Refresh Token을 받는다.
 재시도를 받아도 서버는 회원과 동의 기록을 중복 생성하거나 가입 정보를 다시 변경하지 않는다.
-재시도를 받는 기간과 회원용 토큰을 새로 발급하는 방식은 [가입 전용 토큰 설계](../design/authentication.md#가입-전용-토큰)를 따른다.
+재시도를 받는 기간과 회원용 토큰을 새로 발급하는 방식은 [가입 전용 토큰 설계](https://github.com/JECT-Study/Billit-5th-Server/blob/develop/docs/design/authentication.md#가입-전용-토큰)를 따른다.
 
 ## 선택 동의 API
 
@@ -312,7 +312,7 @@ HTTP `200 OK`를 반환한다.
 
 모든 동의 필드를 생략하면 서버는 동의를 바꾸지 않고 현재 동의 여부를 반환한다.
 요청한 값이 현재 동의 여부와 같은 항목은 서버가 동의 기록을 새로 남기지 않는다.
-값이 바뀐 항목마다 서버는 동의 경로를 설정으로 한 동의 기록을 남긴다. 저장 구조는 [유저 설계서](../design/user.md#가입-동의와-선택-동의)를 따른다.
+값이 바뀐 항목마다 서버는 동의 경로를 설정으로 한 동의 기록을 남긴다. 저장 구조는 [유저 설계서](https://github.com/JECT-Study/Billit-5th-Server/blob/develop/docs/design/user.md#가입-동의와-선택-동의)를 따른다.
 마케팅 수신 동의는 이 API로 바꾸지 않는다. 이 API로 보내도 정의하지 않은 필드로 보고 `400 COMMON_INVALID_REQUEST`를 반환한다.
 
 ## 프로필 API
@@ -439,7 +439,7 @@ HTTP `200 OK`를 반환한다.
 서버 앞단이 요청을 먼저 거절하면 앱은 공통 오류 본문 없는 `413`을 받는다.
 
 `profileImageUrl`이 만료되면 앱은 [내 프로필 조회](#user-04-내-프로필-조회)로 새 URL을 받는다.
-이미지 저장과 이전 이미지 삭제의 순서, 실패 처리는 [유저 설계서](../design/user.md#프로필-이미지)를 따른다.
+이미지 저장과 이전 이미지 삭제의 순서, 실패 처리는 [유저 설계서](https://github.com/JECT-Study/Billit-5th-Server/blob/develop/docs/design/user.md#프로필-이미지)를 따른다.
 
 ## 회원 탈퇴 API
 
@@ -573,7 +573,7 @@ HTTP `204 No Content`를 반환한다. 응답 Body는 없다.
 다른 참여자는 내 정산 내역에서 기존 여행명, 필요한 송금 관계와 금액을 조회하고 수령을 확인할 수 있다.
 기록을 삭제한 뒤에도 서버는 다른 참여자의 수령 확인을 유지한다.
 탈퇴 회원 표시, 상세 품목 비노출, 양쪽 탈퇴 관계 비노출, 정산 완료 때 즉시 삭제와 탈퇴일 기준 최대 90일 보존은 [회원 탈퇴 정책](../policy/user.md#공동-기록과-미완료-정산)을 따른다.
-서버는 탈퇴 사유를 회원 ID 없이 저장한다. 저장 구조는 [유저 설계서](../design/user.md#저장-데이터)를 따른다.
+서버는 탈퇴 사유를 회원 ID 없이 저장한다. 저장 구조는 [유저 설계서](https://github.com/JECT-Study/Billit-5th-Server/blob/develop/docs/design/user.md#저장-데이터)를 따른다.
 
 ## 공통 모델
 

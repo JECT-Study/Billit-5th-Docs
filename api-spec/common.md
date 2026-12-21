@@ -49,13 +49,13 @@
 | Billit Access Token | Billit API를 요청하는 회원을 확인하는 토큰 | 로그인 후 API의 Authorization 헤더 |
 | Billit Refresh Token | Access Token을 새로 발급받을 때 사용하는 토큰. 갱신 성공 시 새 토큰으로 회전하고 사용한 기존 토큰은 폐기 | Access Token 갱신 요청의 JSON Body. 유효 기간은 [인증 만료 정책](../policy/authentication.md#인증-만료)을 따른다. |
 | 잠금 토큰 | 특정 지출 수정 또는 정산 준비 작업을 구분하는 값 | 같은 작업의 저장, 연장과 취소 요청. Access Token과 별도로 확인 |
-| 지출 저장 고유키 | 응답을 받지 못해 같은 저장을 재요청할 때 중복 생성을 막는 UUID | 지출 생성 요청의 `Idempotency-Key` 헤더. 잠금 토큰과 별도로 사용한다. 기준은 [지출 생성 멱등성](../design/expense.md#지출-생성-멱등성)을 따른다. |
-| 여행 생성 고유키 | 응답을 받지 못해 같은 생성을 재요청할 때 여행 중복 생성을 막는 UUID | 여행 생성 요청의 `Idempotency-Key` 헤더. 기준은 [여행 생성 멱등성](../design/trip.md#여행-생성-멱등성)을 따른다. |
-| 지출 임시저장본 생성 고유키 | 응답을 받지 못해 같은 임시 저장을 재요청할 때 지출 임시저장본 중복 생성을 막는 UUID | 지출 임시저장본 생성 요청의 `Idempotency-Key` 헤더. 기준은 [지출 임시저장본](../design/expense.md#지출-임시저장본)을 따른다. |
+| 지출 저장 고유키 | 응답을 받지 못해 같은 저장을 재요청할 때 중복 생성을 막는 UUID | 지출 생성 요청의 `Idempotency-Key` 헤더. 잠금 토큰과 별도로 사용한다. 기준은 [지출 생성 멱등성](https://github.com/JECT-Study/Billit-5th-Server/blob/develop/docs/design/expense.md#지출-생성-멱등성)을 따른다. |
+| 여행 생성 고유키 | 응답을 받지 못해 같은 생성을 재요청할 때 여행 중복 생성을 막는 UUID | 여행 생성 요청의 `Idempotency-Key` 헤더. 기준은 [여행 생성 멱등성](https://github.com/JECT-Study/Billit-5th-Server/blob/develop/docs/design/trip.md#여행-생성-멱등성)을 따른다. |
+| 지출 임시저장본 생성 고유키 | 응답을 받지 못해 같은 임시 저장을 재요청할 때 지출 임시저장본 중복 생성을 막는 UUID | 지출 임시저장본 생성 요청의 `Idempotency-Key` 헤더. 기준은 [지출 임시저장본](https://github.com/JECT-Study/Billit-5th-Server/blob/develop/docs/design/expense.md#지출-임시저장본)을 따른다. |
 
 각 API의 인증 조건은 요청할 수 있는 사용자를 뜻한다. 여행 관리자는 그 여행을 만든 회원이며 서비스 운영자를 뜻하지 않는다. 지출 수정은 기록자 또는 여행 관리자에게만 허용한다. 실제 결제자와 지출 기록자는 다를 수 있다.
 
-소셜 인증을 마친 가입 미완료 사용자에게 가입 전용 토큰을 발급한다. 가입 정보 조회와 가입 완료 API는 이 토큰으로 본인을 확인하며, 일반 회원용 Access Token과 Refresh Token은 가입 완료 후 발급한다. 가입 전용 토큰으로 일반 회원 API를 호출하거나 회원용 토큰을 갱신할 수 없다. 가입 완료 응답 유실 시에는 같은 가입 요청을 재시도해 회원용 토큰을 받을 수 있다. 처리 흐름, 토큰 형식과 재시도 기준은 [가입 전용 토큰 설계](../design/authentication.md#가입-전용-토큰)를, 전달 위치는 [가입 API](user.md#가입-api)를, 30분의 유효 기간은 [회원 식별 정책](../policy/authentication.md#회원-식별)을 따른다.
+소셜 인증을 마친 가입 미완료 사용자에게 가입 전용 토큰을 발급한다. 가입 정보 조회와 가입 완료 API는 이 토큰으로 본인을 확인하며, 일반 회원용 Access Token과 Refresh Token은 가입 완료 후 발급한다. 가입 전용 토큰으로 일반 회원 API를 호출하거나 회원용 토큰을 갱신할 수 없다. 가입 완료 응답 유실 시에는 같은 가입 요청을 재시도해 회원용 토큰을 받을 수 있다. 처리 흐름, 토큰 형식과 재시도 기준은 [가입 전용 토큰 설계](https://github.com/JECT-Study/Billit-5th-Server/blob/develop/docs/design/authentication.md#가입-전용-토큰)를, 전달 위치는 [가입 API](user.md#가입-api)를, 30분의 유효 기간은 [회원 식별 정책](../policy/authentication.md#회원-식별)을 따른다.
 
 - 로그인한 회원인지 확인한 뒤 각 여행과 요청 대상에 대한 권한을 검사한다. 클라이언트가 보낸 역할과 기록자 ID를 그대로 신뢰하지 않는다.
 - 비로그인 참여자, 나간 회원과 탈퇴 회원을 구분한다. memberId가 null이라는 이유만으로 모두 같은 상태로 처리하지 않는다.

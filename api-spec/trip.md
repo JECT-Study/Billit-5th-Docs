@@ -272,7 +272,7 @@ HTTP `201 Created`와 생성한 여행의 주소를 담은 `Location` 헤더를 
 같은 키의 요청이 동시에 와도 서버는 여행을 하나만 만든다.
 늦게 처리한 요청도 같은 회원의 요청이면 서버는 `201 Created`, `Location`과 먼저 만든 여행의 현재 정보를 반환한다.
 다른 회원이 이미 사용한 키이거나 그 키로 만든 여행이 삭제됐으면 서버는 `409 TRIP_IDEMPOTENCY_KEY_REUSED`를 반환한다.
-키의 보관과 처리 방식은 [여행 생성 멱등성](../design/trip.md#여행-생성-멱등성)을 따른다.
+키의 보관과 처리 방식은 [여행 생성 멱등성](https://github.com/JECT-Study/Billit-5th-Server/blob/develop/docs/design/trip.md#여행-생성-멱등성)을 따른다.
 
 ### TRIP-03 여행 상세
 
@@ -722,7 +722,7 @@ Content-Type: `application/json`
 동시 요청이 와도 서버는 중복 참여와 정원 초과를 만들지 않는다.
 서버는 참여를 처리하는 동안 여행을 잠가 같은 여행의 참여 요청을 차례로 처리한다.
 서버는 같은 회원의 중복 참여를 `(trip_id, member_id)` UNIQUE 제약으로도 막는다.
-처리 방식은 [여행 설계](../design/trip.md#여행과-참여자)를 따른다.
+처리 방식은 [여행 설계](https://github.com/JECT-Study/Billit-5th-Server/blob/develop/docs/design/trip.md#여행과-참여자)를 따른다.
 여행 확정과 동시에 요청돼 확정을 먼저 처리하면 서버는 뒤에 처리하는 신규 참여를 `409 TRIP_ALREADY_CONFIRMED`로 거절한다([여행 확정](#trip-11-여행-확정)의 동시 요청 처리와 같은 규칙).
 
 서버는 초대 코드의 앞뒤 공백을 지우고 대소문자를 구분하지 않고 비교한다.
@@ -1111,7 +1111,7 @@ HTTP `200 OK`를 반환한다.
 
 서버는 여행을 잠그려고 기다리는 시간에 상한을 둔다.
 상한을 넘으면 서버는 다시 시도하지 않고 `503 COMMON_SERVICE_UNAVAILABLE`을 반환해 앱이 다시 요청하게 한다.
-잠금 방식은 [여행 설계](../design/trip.md#여행과-참여자)를 따른다.
+잠금 방식은 [여행 설계](https://github.com/JECT-Study/Billit-5th-Server/blob/develop/docs/design/trip.md#여행과-참여자)를 따른다.
 
 ### TRIP-12 여행 나가기 전 건수 조회
 
@@ -1393,7 +1393,7 @@ TripSummary의 기본 필드에 `participants`를 추가한 응답 모델이다.
 | `participantStatus` | String | 아니요 | 항상 | 참여자 상태. `MEMBER`는 로그인 참여자, `GUEST`는 비로그인 참여자, `LEFT`는 나간 회원, `WITHDRAWN`은 탈퇴 회원이다. |
 | `shareAmountKrw` | String | 아니요 | 항상 | 참여자별 부담액. 각 지출에 등록한 환율로 원화로 환산해 합산하며, 지출 날짜 필터와 관계없이 여행 전체 기간을 기준으로 한다. 소수점 이하 2자리 문자열로 전달한다. |
 
-참여자 상태는 `participantStatus`로 전달하며, 값은 DB의 참여자 상태(`trip_member_status`)와 같다([여행 설계](../design/trip.md#여행과-참여자)).
+참여자 상태는 `participantStatus`로 전달하며, 값은 DB의 참여자 상태(`trip_member_status`)와 같다([여행 설계](https://github.com/JECT-Study/Billit-5th-Server/blob/develop/docs/design/trip.md#여행과-참여자)).
 나간 회원의 `tripNickname`에는 나가기 전에 쓰던 여행방 닉네임을 담는다.
 탈퇴 회원의 `memberId`는 null이고, `tripNickname`에는 서버가 만든 '탈퇴한 사용자 N'을 담는다.
 N은 같은 여행의 탈퇴 회원에게 탈퇴 시각이 이른 순서대로 1부터 붙이며, 탈퇴 회원이 1명이어도 '탈퇴한 사용자 1'로 보낸다([공동 기록과 미완료 정산](../policy/user.md#공동-기록과-미완료-정산)과 같은 규칙).

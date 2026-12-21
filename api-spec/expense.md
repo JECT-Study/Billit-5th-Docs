@@ -45,7 +45,7 @@
 
 입력과 계산 결과 확인, 최종 저장을 구분한다. 결제자와 기록자, 부담자는 서로 다를 수 있다.
 
-[목록](README.md) | [공통 API 스펙](common.md) | [정책](../policy/expense.md) | [설계](../design/expense.md)
+[목록](README.md) | [공통 API 스펙](common.md) | [정책](../policy/expense.md) | [설계](https://github.com/JECT-Study/Billit-5th-Server/blob/develop/docs/design/expense.md)
 
 API 식별자는 화면 정의서 식별자와 별개다.
 
@@ -410,13 +410,13 @@ HTTP `201 Created`와 생성한 지출의 주소(`/api/v1/trips/{tripId}/expense
 외화 지출의 `exchangeRateSource`가 `AUTO`이면 앱은 [FX-03 결제일 기준 환율 조회](exchange-rate.md#fx-03-결제일-기준-환율-조회) 응답의 `provider`와 `baseDate`를 `exchangeRateProvider`와 `exchangeRateBaseDate`로 보내고, 서버는 두 값을 지출에 저장한다.
 회원이 환율을 직접 수정했으면 앱은 `exchangeRateSource`를 `MANUAL`로 보내고 `exchangeRateProvider`와 `exchangeRateBaseDate`를 보내지 않는다.
 `exchangeRateSource`가 `MANUAL`이거나 결제 통화가 `KRW`이면 서버는 `exchangeRateProvider`와 `exchangeRateBaseDate`를 null로 저장한다.
-저장 구조는 [지출 설계서](../design/expense.md#지출-저장)를 따른다.
+저장 구조는 [지출 설계서](https://github.com/JECT-Study/Billit-5th-Server/blob/develop/docs/design/expense.md#지출-저장)를 따른다.
 
 서버는 `expenseDraftId`와 요청 본문의 형식, 여행과 참여 여부를 확인한 뒤 고유키를 조회한다.
 같은 회원이 같은 여행에서 같은 고유키로 다시 보낸 요청이면 서버는 여행 확정 여부와 금액을 다시 검증하지 않고 처음 만든 지출을 반환한다.
 서버는 같은 고유키로 보낸 요청의 본문을 처음 요청과 비교하지 않는다.
 같은 고유키의 요청이 동시에 오면 서버는 지출을 하나만 저장하고 모든 요청에 그 지출을 반환한다.
-고유키는 만료되지 않으며, 처리 기준은 [지출 생성 멱등성](../design/expense.md#지출-생성-멱등성)을 따른다.
+고유키는 만료되지 않으며, 처리 기준은 [지출 생성 멱등성](https://github.com/JECT-Study/Billit-5th-Server/blob/develop/docs/design/expense.md#지출-생성-멱등성)을 따른다.
 
 회원이 지출 임시저장본을 불러왔거나 임시 저장한 입력으로 지출을 등록하면 앱은 그 지출 임시저장본의 ID를 `expenseDraftId`로 보낸다.
 `expenseDraftId`가 요청한 회원이 이 여행에 저장한 지출 임시저장본이면 서버는 지출 저장과 같은 트랜잭션에서 그 지출 임시저장본을 삭제한다.
@@ -916,7 +916,7 @@ JSON Part `request`의 필드:
 서버는 작업을 접수한 뒤 따로 조회하는 비동기 방식을 쓰지 않는다.
 외부 인식 서비스의 모델 하나가 실패하면 서버는 다음 모델로 한 번씩 호출하므로, 응답이 최대 약 50초 걸릴 수 있다.
 서버는 응답에 카드번호, 카드 승인번호, 영수증 번호, 카드사, 가맹점 사업자번호, 주소와 전화번호를 넣지 않는다.
-서버는 원본 이미지를 저장하지 않으며, 이미지 처리와 시간 제한 기준은 [지출 설계](../design/expense.md#영수증-이미지-처리)를 따른다.
+서버는 원본 이미지를 저장하지 않으며, 이미지 처리와 시간 제한 기준은 [지출 설계](https://github.com/JECT-Study/Billit-5th-Server/blob/develop/docs/design/expense.md#영수증-이미지-처리)를 따른다.
 
 `splitType`이 `EQUAL`이면 서버는 `items`를 빈 배열로, `discountAmount`를 `null`로 반환한다.
 `splitType`이 `BY_ITEM`이면 서버는 인식한 품목과 품목별 할인을 그대로 반환한다.
@@ -1082,7 +1082,7 @@ HTTP `201 Created`와 생성한 지출 임시저장본의 주소(`/api/v1/trips/
 
 서버는 회원이 저장하는 지출 임시저장본의 수를 제한하지 않는다.
 서버는 영수증 이미지와 [EXP-09 영수증 인식](#exp-09-영수증-인식)이 응답에서 뺀 결제 정보를 받는 필드를 두지 않는다.
-저장 구조와 고유키의 처리 기준은 [지출 설계서](../design/expense.md#지출-임시저장본)를 따른다.
+저장 구조와 고유키의 처리 기준은 [지출 설계서](https://github.com/JECT-Study/Billit-5th-Server/blob/develop/docs/design/expense.md#지출-임시저장본)를 따른다.
 
 ### EXP-11 지출 임시저장본 목록
 

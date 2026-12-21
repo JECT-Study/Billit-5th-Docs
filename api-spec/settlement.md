@@ -52,7 +52,7 @@
 
 정산 준비 취소와 발행된 정산 취소를 분리한다. 송금은 앱 밖에서 진행하며 앱은 실제 송금 실행 API를 제공하지 않는다.
 
-[목록](README.md) | [공통 API 스펙](common.md) | [정책](../policy/settlement.md) | [설계](../design/settlement.md)
+[목록](README.md) | [공통 API 스펙](common.md) | [정책](../policy/settlement.md) | [설계](https://github.com/JECT-Study/Billit-5th-Server/blob/develop/docs/design/settlement.md)
 
 API 식별자는 화면 정의서 식별자와 별개다.
 

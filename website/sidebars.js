@@ -10,7 +10,6 @@ module.exports = {
     { type: 'doc', id: 'README', label: '소개' },
     category('정책서', 'policy'),
     category('API 스펙', 'api-spec'),
-    category('설계', 'design'),
     { type: 'doc', id: 'glossary/glossary', label: '용어집' },
     category('법률 문서', 'legal'),
   ],

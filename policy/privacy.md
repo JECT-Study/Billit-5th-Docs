@@ -47,7 +47,7 @@
 | 영수증 원본 이미지 | 저장하지 않음 |
 
 회원 탈퇴 때 삭제와 보존은 [유저 정책서의 회원 탈퇴](user.md#회원-탈퇴)를 따른다.
-서버의 저장 구성과 백업 실행 방식은 [운영 환경과 개인정보 보호](../design/operations-privacy.md)에서 관리한다.
+서버의 저장 구성과 백업 실행 방식은 [운영 환경과 개인정보 보호](https://github.com/JECT-Study/Billit-5th-Server/blob/develop/docs/operations/privacy.md)에서 관리한다.
 
 ## 로그와 접속 기록
 
@@ -69,7 +69,7 @@
 IP 주소를 남기므로 개인정보 처리방침의 자동 수집 항목에 IP 주소를 적는다.
 
 서비스는 개인정보 취급자가 운영 서버와 운영 DB에 접속한 기록을 취급자 접속 기록으로 1년 보관한다.
-취급자 접속 기록에 남기는 항목과 보관 방식은 [운영 환경과 개인정보 보호](../design/operations-privacy.md#백업과-로그-정리)에서 관리한다.
+취급자 접속 기록에 남기는 항목과 보관 방식은 [운영 환경과 개인정보 보호](https://github.com/JECT-Study/Billit-5th-Server/blob/develop/docs/operations/privacy.md#백업과-로그-정리)에서 관리한다.
 
 ## 처리 위탁과 국외 이전
 
@@ -95,7 +95,7 @@ IP 주소를 남기므로 개인정보 처리방침의 자동 수집 항목에 I
 ## 보호 조치와 유출 통지
 
 앱과 서버는 HTTPS(TLS 1.2, 1.3)로 통신한다.
-서버 접근 권한과 유출 사고 때의 차단 절차는 [운영 환경과 개인정보 보호](../design/operations-privacy.md)에서 관리한다.
+서버 접근 권한과 유출 사고 때의 차단 절차는 [운영 환경과 개인정보 보호](https://github.com/JECT-Study/Billit-5th-Server/blob/develop/docs/operations/privacy.md)에서 관리한다.
 
 유출 사고가 나면 서비스는 앱 공지, 알림함과 푸시로 알리고 billit.kr에 30일 이상 게시한다.
 서비스는 인스타그램 게시를 보조로 쓰고, 앱 접속 때 팝업은 띄우지 않는다.

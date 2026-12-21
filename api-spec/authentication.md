@@ -84,7 +84,7 @@ HTTP `200 OK`와 `data`를 반환한다.
 서버는 소셜 제공자와 제공자 내부 계정 ID의 조합으로 회원을 찾는다.
 서버는 다른 소셜 계정의 여행과 정산 기록을 자동으로 합치지 않는다.
 소셜 로그인에 실패하거나 사용자가 취소하면 서버는 가입과 로그인을 완료하지 않는다.
-가입하지 않은 사용자에게 서버는 [가입 전용 토큰](../design/authentication.md#가입-전용-토큰)을 발급한다.
+가입하지 않은 사용자에게 서버는 [가입 전용 토큰](https://github.com/JECT-Study/Billit-5th-Server/blob/develop/docs/design/authentication.md#가입-전용-토큰)을 발급한다.
 서버는 일반 회원용 Access Token과 Refresh Token을 가입을 완료한 뒤에 발급한다.
 
 Apple 로그인 응답을 받지 못하면 앱은 소셜 인증을 다시 진행해 새 `authorizationCode`를 받는다.
@@ -96,8 +96,8 @@ Apple 로그인 응답을 받지 못하면 앱은 소셜 인증을 다시 진행
 로그인 응답을 받지 못한 앱이 같은 `idToken`으로 다시 요청하면 서버는 토큰이 만료되기 전까지 처음 요청과 같은 방식으로 검증하고 로그인 결과를 새로 발급한다.
 이 동작은 [Billit-5th-Server `bd8d21f`](https://github.com/JECT-Study/Billit-5th-Server/tree/bd8d21f3b0ce289cedee201ec10a3cfbc21b863b)의 코드로 확인했다.
 
-ID 토큰의 검증 조건, 제공자별 발급 대상과 Apple 인가 코드 교환은 [소셜 로그인 설계](../design/authentication.md#소셜-로그인)를 따른다.
-가입 전용 토큰의 형식과 유효 기간은 [토큰과 로그인 세션](../design/authentication.md#토큰과-로그인-세션)과 [가입 전용 토큰 설계](../design/authentication.md#가입-전용-토큰)를 따른다.
+ID 토큰의 검증 조건, 제공자별 발급 대상과 Apple 인가 코드 교환은 [소셜 로그인 설계](https://github.com/JECT-Study/Billit-5th-Server/blob/develop/docs/design/authentication.md#소셜-로그인)를 따른다.
+가입 전용 토큰의 형식과 유효 기간은 [토큰과 로그인 세션](https://github.com/JECT-Study/Billit-5th-Server/blob/develop/docs/design/authentication.md#토큰과-로그인-세션)과 [가입 전용 토큰 설계](https://github.com/JECT-Study/Billit-5th-Server/blob/develop/docs/design/authentication.md#가입-전용-토큰)를 따른다.
 
 ### AUTH-02 Access Token 갱신
 
@@ -229,7 +229,7 @@ HTTP `204 No Content`를 반환한다. 응답 본문은 없다.
 
 서버는 Access Token과 Refresh Token에 담긴 로그인 세션 ID로 세션을 찾아 종료 시각을 기록한다.
 같은 세션의 갱신과 로그아웃이 동시에 들어오면 서버는 세션 버전으로 충돌을 감지한다.
-세션의 저장 구조와 로그아웃 처리는 [토큰과 로그인 세션 설계](../design/authentication.md#토큰과-로그인-세션)를 따른다.
+세션의 저장 구조와 로그아웃 처리는 [토큰과 로그인 세션 설계](https://github.com/JECT-Study/Billit-5th-Server/blob/develop/docs/design/authentication.md#토큰과-로그인-세션)를 따른다.
 
 ## 클라이언트 처리 범위
 
