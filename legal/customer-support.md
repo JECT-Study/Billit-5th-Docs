@@ -2,7 +2,7 @@
 
 문의는 billitteam@gmail.com으로 언제든지 보내 주세요. 일반 문의는 접수 후 3영업일 이내에 첫 답변을 드리는 것을 목표로 합니다. 답변이 늦어지면 사유와 다음 안내 일정을 알려 드립니다. 개인정보 권리 행사 등 별도 법정 기한이 있는 요청은 해당 기한에 따라 처리합니다.
 
-문의 이메일과 기록은 회원 정보와 분리해 관리하며 마케팅에 사용하지 않습니다. 앱에 접속할 수 없는 경우에도 [회원탈퇴 안내](https://billit.kr/support#delete-account)에 따라 이메일로 계정 삭제를 요청할 수 있습니다.
+문의 이메일과 기록은 회원 정보와 분리해 관리하며 마케팅에 사용하지 않습니다. 앱에 접속할 수 없는 경우에도 [회원탈퇴 안내](https://billit.kr/support/delete-account)에 따라 이메일로 계정 삭제를 요청할 수 있습니다.
 
 ## 버그 제보
 
@@ -38,4 +38,4 @@
 
 ## 관련 문서
 
-[회원탈퇴 안내](https://billit.kr/support#delete-account) · [개인정보 처리방침](https://billit.kr/terms/privacy) · [서비스 이용약관](https://billit.kr/terms/terms)
+[회원탈퇴 안내](https://billit.kr/support/delete-account) · [개인정보 처리방침](https://billit.kr/terms/privacy) · [서비스 이용약관](https://billit.kr/terms/terms)
