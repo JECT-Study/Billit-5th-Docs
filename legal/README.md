@@ -7,16 +7,18 @@
 
 다음 표는 웹에 게시하는 문서다.
 원본은 [프론트엔드 저장소의 웹 본문](https://github.com/JECT-Study/Billit-5th-Client/tree/develop/apps/web/content)이며, 2026-12-24 본문과 같다.
+버전은 웹 본문의 경로에 표시한 버전이며, 고객지원과 회원탈퇴 안내는 웹 본문에 버전이 없다.
+이 폴더에 이전에 보관한 처리방침 v0.3과 이용약관 v0.2의 번호는 Notion 원문의 버전이다.
 
-| 문서 | 원본 |
-| --- | --- |
-| [개인정보 처리방침](privacy-policy.md) | [`terms/privacy/v1.md`](https://github.com/JECT-Study/Billit-5th-Client/blob/develop/apps/web/content/terms/privacy/v1.md) |
-| [서비스 이용약관](terms-of-service.md) | [`terms/terms/v1.md`](https://github.com/JECT-Study/Billit-5th-Client/blob/develop/apps/web/content/terms/terms/v1.md) |
-| [고객지원](customer-support.md) | [`support/support.md`](https://github.com/JECT-Study/Billit-5th-Client/blob/develop/apps/web/content/support/support.md) |
-| [회원탈퇴 안내](account-deletion.md) | [`support/delete-account.md`](https://github.com/JECT-Study/Billit-5th-Client/blob/develop/apps/web/content/support/delete-account.md) |
-| [영수증 자동 입력(OCR) 개인정보 국외 이전 동의서](receipt-recognition-consent.md) | [`terms/ocr/v1.md`](https://github.com/JECT-Study/Billit-5th-Client/blob/develop/apps/web/content/terms/ocr/v1.md) |
-| [앱 이용 통계 분석(GA4) 수집·이용 및 국외 이전 동의서](usage-analytics-consent.md) | [`terms/usage_analytics/v1/collection.md`](https://github.com/JECT-Study/Billit-5th-Client/blob/develop/apps/web/content/terms/usage_analytics/v1/collection.md), [`terms/usage_analytics/v1/overseas-transfer.md`](https://github.com/JECT-Study/Billit-5th-Client/blob/develop/apps/web/content/terms/usage_analytics/v1/overseas-transfer.md) |
-| [앱 오류 분석(Sentry) 수집·이용 및 국외 이전 동의서](error-analytics-consent.md) | [`terms/error_analytics/v1/collection.md`](https://github.com/JECT-Study/Billit-5th-Client/blob/develop/apps/web/content/terms/error_analytics/v1/collection.md), [`terms/error_analytics/v1/overseas-transfer.md`](https://github.com/JECT-Study/Billit-5th-Client/blob/develop/apps/web/content/terms/error_analytics/v1/overseas-transfer.md) |
+| 문서 | 버전 | 원본 |
+| --- | --- | --- |
+| [개인정보 처리방침](privacy-policy.md) | v1 | [`terms/privacy/v1.md`](https://github.com/JECT-Study/Billit-5th-Client/blob/develop/apps/web/content/terms/privacy/v1.md) |
+| [서비스 이용약관](terms-of-service.md) | v1 | [`terms/terms/v1.md`](https://github.com/JECT-Study/Billit-5th-Client/blob/develop/apps/web/content/terms/terms/v1.md) |
+| [고객지원](customer-support.md) | - | [`support/support.md`](https://github.com/JECT-Study/Billit-5th-Client/blob/develop/apps/web/content/support/support.md) |
+| [회원탈퇴 안내](account-deletion.md) | - | [`support/delete-account.md`](https://github.com/JECT-Study/Billit-5th-Client/blob/develop/apps/web/content/support/delete-account.md) |
+| [영수증 자동 입력(OCR) 개인정보 국외 이전 동의서](receipt-recognition-consent.md) | v1 | [`terms/ocr/v1.md`](https://github.com/JECT-Study/Billit-5th-Client/blob/develop/apps/web/content/terms/ocr/v1.md) |
+| [앱 이용 통계 분석(GA4) 수집·이용 및 국외 이전 동의서](usage-analytics-consent.md) | v1 | [`terms/usage_analytics/v1/collection.md`](https://github.com/JECT-Study/Billit-5th-Client/blob/develop/apps/web/content/terms/usage_analytics/v1/collection.md), [`terms/usage_analytics/v1/overseas-transfer.md`](https://github.com/JECT-Study/Billit-5th-Client/blob/develop/apps/web/content/terms/usage_analytics/v1/overseas-transfer.md) |
+| [앱 오류 분석(Sentry) 수집·이용 및 국외 이전 동의서](error-analytics-consent.md) | v1 | [`terms/error_analytics/v1/collection.md`](https://github.com/JECT-Study/Billit-5th-Client/blob/develop/apps/web/content/terms/error_analytics/v1/collection.md), [`terms/error_analytics/v1/overseas-transfer.md`](https://github.com/JECT-Study/Billit-5th-Client/blob/develop/apps/web/content/terms/error_analytics/v1/overseas-transfer.md) |
 
 웹은 통계와 오류 분석 동의서를 수집·이용과 국외 이전으로 나누어 게시하고, 이 폴더는 동의서마다 한 문서로 보관한다.
 
