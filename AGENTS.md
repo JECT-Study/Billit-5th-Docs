@@ -18,7 +18,7 @@
 | 용어 정의와 표현 통일 | [용어집 문서 가이드](<guide/용어집 문서 가이드.md>) |
 | 구현 구조, 데이터 모델과 SQL 설명 | [설계서 작성 가이드](https://github.com/JECT-Study/Billit-5th-Server/blob/develop/docs/contributing/design-documentation.md) |
 | Issue, PR과 코멘트 작성 | [Issue와 PR 작성 가이드](<guide/Issue와 PR 작성 가이드.md>) |
-| 개인정보 처리방침과 서비스 이용약관 원문 갱신 | [법률 문서](legal/README.md) |
+| 개인정보 처리방침, 서비스 이용약관, 선택 동의서와 고객 안내문의 원문 갱신 | [법률 문서](legal/README.md) |
 
 대상 폴더의 README와 수정할 문서의 전체 구조, 관련 절과 참조 문서를 확인한다. 최근 대화나 수정할 문장만 보고 변경 방향을 정하지 않는다.
 
